@@ -358,7 +358,7 @@ def lockup(port, do_reset=True):
     m, _ = connect(port, do_reset)
     streams(m, 2)
     LogClient(m)
-    set_param(m, "FS_THR_ENABLE", 0)
+    no_throttle_failsafe(m)
     start_flight(m)
     time.sleep(5)  # persistent data (home, armed, task) is saved at 10 Hz
     m.mav.command_long_send(m.target_system, m.target_component,
