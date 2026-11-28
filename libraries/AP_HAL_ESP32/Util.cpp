@@ -310,8 +310,10 @@ void Util::persistent_data_load()
         rtc_persistent.size == sizeof(rtc_persistent.data)) {
         persistent_data = rtc_persistent.data;
         last_persistent_data = persistent_data;
+    } else {
+        // kept valid after a watchdog reset, so a second reset before the next save still restores it
+        rtc_persistent.magic = 0;
     }
-    rtc_persistent.magic = 0;
 }
 
 // called at 10 Hz from a core-1 thread, so it still runs while the main loop is stuck
