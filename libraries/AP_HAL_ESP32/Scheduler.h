@@ -20,6 +20,7 @@
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "esp_task_wdt.h"
 
 #define ESP32_SCHEDULER_MAX_TIMER_PROCS 10
 #define ESP32_SCHEDULER_MAX_IO_PROCS 10
@@ -49,6 +50,9 @@ public:
     void     register_timer_failsafe(AP_HAL::Proc, uint32_t period_us) override;
     void     reboot(bool hold_in_bootloader) override;
     bool     in_main_thread() const override;
+    // as ChibiOS: the timer thread feeds the task watchdog while the main thread is in an expected delay
+    void     expect_delay_ms(uint32_t ms) override;
+    bool     in_expected_delay(void) const override;
     // check and set the startup state
     void     set_system_initialized() override;
     bool     is_system_initialized() override;
@@ -80,7 +84,8 @@ public:
     static const int SPI_PRIORITY = 24; //      if your primary imu is spi, this should be above the i2c value, spi is better.
     static const int MAIN_PRIO    = 24; //	cpu0: we want scheduler running at full tilt.
     static const int I2C_PRIORITY = 5;  //      if your primary imu is i2c, this should be above the spi value, i2c is not preferred.
-    static const int TIMER_PRIO   = 23; //dont make 24. a low priority mere might cause wifi thruput to suffer
+    // same as main (core 0): time slicing lets it run the vehicle failsafe even if the main loop spins
+    static const int TIMER_PRIO   = 24;
     static const int RCIN_PRIO    = 5;
     static const int RCOUT_PRIO   = 10;
     static const int WIFI_PRIO1   = 20; //cpu1:
@@ -114,6 +119,13 @@ private:
     // set before vehicle setup so IO, storage and UART threads serve it (as ChibiOS does)
     static bool _hal_initialized;
     bool _called_boost;
+
+    uint32_t expect_delay_start;
+    uint32_t expect_delay_length;
+    uint32_t expect_delay_nesting;
+    // task watchdog as a "user" rather than a task, so the timer thread can feed it in an expected delay
+    static esp_task_wdt_user_handle_t _wdt_user;
+    static void watchdog_pat();
 
     tskTaskControlBlock* _main_task_handle;
     tskTaskControlBlock* _timer_task_handle;

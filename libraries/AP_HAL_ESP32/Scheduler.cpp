@@ -65,9 +65,61 @@ void Scheduler::wdt_init(uint32_t timeout, uint32_t core_mask)
         printf("esp_task_wdt_init() failed\n");
     }
 
-    if (ESP_OK != esp_task_wdt_add(NULL)) {
-        printf("esp_task_wdt_add(NULL) failed");
+    if (ESP_OK != esp_task_wdt_add_user("APM_MAIN", &_wdt_user)) {
+        printf("esp_task_wdt_add_user() failed\n");
+        _wdt_user = nullptr;
     }
+}
+
+esp_task_wdt_user_handle_t Scheduler::_wdt_user;
+
+void IRAM_ATTR Scheduler::watchdog_pat()
+{
+    if (_wdt_user != nullptr) {
+        esp_task_wdt_reset_user(_wdt_user);
+    }
+}
+
+/*
+  as ChibiOS: the main thread announces an operation that may take a long time;
+  zero ends it. The timer thread feeds the watchdog meanwhile
+*/
+void Scheduler::expect_delay_ms(uint32_t ms)
+{
+    if (!in_main_thread()) {
+        return;
+    }
+    watchdog_pat();
+    if (ms == 0) {
+        if (expect_delay_nesting > 0) {
+            expect_delay_nesting--;
+        }
+        if (expect_delay_nesting == 0) {
+            expect_delay_start = 0;
+        }
+    } else {
+        const uint32_t now = AP_HAL::millis();
+        if (expect_delay_start != 0) {
+            // a delay is already running: possibly extend it
+            const uint32_t done = now - expect_delay_start;
+            if (expect_delay_length > done) {
+                ms = MAX(ms, expect_delay_length - done);
+            }
+        }
+        expect_delay_start = now;
+        expect_delay_length = ms;
+        expect_delay_nesting++;
+    }
+}
+
+bool IRAM_ATTR Scheduler::in_expected_delay(void) const
+{
+    if (expect_delay_start != 0) {
+        if (AP_HAL::millis() - expect_delay_start <= expect_delay_length) {
+            return true;
+        }
+    }
+    return false;
 }
 
 void Scheduler::init()
@@ -403,6 +455,9 @@ void IRAM_ATTR Scheduler::_timer_thread(void *arg)
     while (true) {
         sched->delay_microseconds(1000);
         sched->_run_timers();
+        if (sched->in_expected_delay()) {
+            watchdog_pat();
+        }
         //analog in
 #if AP_HAL_ANALOGIN_ENABLED
         ((AnalogIn*)hal.analogin)->_timer_tick();
@@ -685,9 +740,7 @@ void IRAM_ATTR Scheduler::_main_thread(void *arg)
 #endif
         sched->print_main_loop_rate();
 
-        if (ESP_OK != esp_task_wdt_reset()) {
-            printf("esp_task_wdt_reset() failed\n");
-        };
+        watchdog_pat();
     }
 }
 
