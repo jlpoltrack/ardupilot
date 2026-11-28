@@ -22,9 +22,16 @@
 
 #include "driver/gpio.h"
 #include "driver/uart.h"
+#include "soc/soc_caps.h"
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+
+#if SOC_USB_SERIAL_JTAG_SUPPORTED
+#include "driver/usb_serial_jtag.h"
+// hwdef port name for the built-in USB-Serial/JTAG peripheral: "ESP32_SERIAL USB_SERIAL_JTAG GPIO_NUM_NC GPIO_NUM_NC"
+#define USB_SERIAL_JTAG ((uart_port_t)UART_NUM_MAX)
+#endif
 
 namespace ESP32
 {
@@ -59,7 +66,7 @@ public:
 
     uint32_t bw_in_bytes_per_second() const override
     {
-        return 10*1024;
+        return is_usb() ? 200*1024 : 10*1024;
     }
 
     /*
@@ -87,6 +94,7 @@ private:
     Semaphore _write_mutex;
     void read_data();
     void write_data();
+    bool is_usb() const;
 
     uint8_t uart_num;
 

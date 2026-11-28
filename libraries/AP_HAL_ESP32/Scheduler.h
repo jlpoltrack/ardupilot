@@ -40,6 +40,10 @@ public:
     };
     void     delay(uint16_t ms) override;
     void     delay_microseconds(uint16_t us) override;
+    // as ChibiOS: records that the INS wait already gave up time, so the main loop need not sleep again
+    void     delay_microseconds_boost(uint16_t us) override;
+    bool     check_called_boost(void);
+    void     sleep_blocking(uint16_t us);
     void     register_timer_process(AP_HAL::MemberProc) override;
     void     register_io_process(AP_HAL::MemberProc) override;
     void     register_timer_failsafe(AP_HAL::Proc, uint32_t period_us) override;
@@ -107,6 +111,9 @@ private:
     uint8_t _num_io_procs;
 
     static bool _initialized;
+    // set before vehicle setup so IO, storage and UART threads serve it (as ChibiOS does)
+    static bool _hal_initialized;
+    bool _called_boost;
 
     tskTaskControlBlock* _main_task_handle;
     tskTaskControlBlock* _timer_task_handle;

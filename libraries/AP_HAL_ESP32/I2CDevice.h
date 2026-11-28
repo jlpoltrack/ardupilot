@@ -23,7 +23,7 @@
 #include "Scheduler.h"
 #include "DeviceBus.h"
 
-#include "driver/i2c.h"
+#include "driver/i2c_master.h"
 #include "i2c_sw.h"
 
 namespace ESP32
@@ -36,6 +36,10 @@ struct I2CBusDesc {
     uint32_t speed;
     bool internal;
     bool soft;
+#if AP_SIM_ENABLED
+    bool sim;           // ESP32_I2CBUS_SIM: transfers go to the SITL I2C chip models
+    uint8_t sim_bus;    // SITL bus number, see libraries/SITL/SIM_I2C.cpp
+#endif
 };
 
 class I2CBus : public  DeviceBus
@@ -46,6 +50,11 @@ public:
     uint32_t bus_clock;
     _i2c_bus_t sw_handle;
     bool soft;
+    i2c_master_bus_handle_t bus_handle = nullptr;
+#if AP_SIM_ENABLED
+    bool sim;
+    uint8_t sim_bus;
+#endif
 };
 
 class I2CDevice : public AP_HAL::I2CDevice
@@ -60,10 +69,7 @@ public:
     ~I2CDevice();
 
     /* See AP_HAL::I2CDevice::set_address() */
-    void set_address(uint8_t address) override
-    {
-        _address = address;
-    }
+    void set_address(uint8_t address) override;
 
     /* See AP_HAL::I2CDevice::set_retries() */
     void set_retries(uint8_t retries) override
@@ -104,8 +110,17 @@ protected:
     I2CBus &bus;
     uint8_t _retries;
     uint8_t _address;
+    uint32_t _bus_clock;
     char *pname;
     uint32_t _timeout_ms;
+
+    i2c_master_dev_handle_t _dev_handle = nullptr;
+    void _add_device();
+    void _rm_device();
+#if AP_SIM_ENABLED
+    bool _transfer_sim(const uint8_t *send, uint32_t send_len,
+                       uint8_t *recv, uint32_t recv_len);
+#endif
 };
 
 class I2CDeviceManager : public AP_HAL::I2CDeviceManager

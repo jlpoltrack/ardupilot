@@ -29,6 +29,7 @@
 #include "Storage.h"
 #include "AnalogIn.h"
 #include "Util.h"
+#include "CANIface.h"
 #if AP_SIM_ENABLED
 #include <AP_HAL/SIMState.h>
 #endif
@@ -54,12 +55,44 @@ static Empty::UARTDriver serial7Driver;
 static Empty::UARTDriver serial8Driver;
 static Empty::UARTDriver serial9Driver;
 
+#include "SimUARTDriver.h"
+#if HAL_ESP32_SIM_SERIAL_ENABLED
+// SIM-on-hardware: the SERIALn ports the hwdef names are virtual UARTs to SITL device models
+#ifdef HAL_ESP32_SIM_SERIAL_GPS
+static ESP32::SimUARTDriver simSerialGPS(ESP32::SimUARTDriver::Device::GPS, 230400);
+#endif
+#ifdef HAL_ESP32_SIM_SERIAL_CRSF
+static ESP32::SimUARTDriver simSerialCRSF(ESP32::SimUARTDriver::Device::CRSF, 416666);
+#endif
+static AP_HAL::UARTDriver *sim_serial(uint8_t sernum, AP_HAL::UARTDriver *driver)
+{
+#ifdef HAL_ESP32_SIM_SERIAL_GPS
+    if (sernum == HAL_ESP32_SIM_SERIAL_GPS) {
+        return &simSerialGPS;
+    }
+#endif
+#ifdef HAL_ESP32_SIM_SERIAL_CRSF
+    if (sernum == HAL_ESP32_SIM_SERIAL_CRSF) {
+        return &simSerialCRSF;
+    }
+#endif
+    return driver;
+}
+#define ESP32_SERIAL_DRIVER(sernum, driver) sim_serial(sernum, driver)
+#else
+#define ESP32_SERIAL_DRIVER(sernum, driver) (driver)
+#endif  // HAL_ESP32_SIM_SERIAL_ENABLED
+
 #if HAL_WITH_DSP
 static Empty::DSP dspDriver;
 #endif
 
 static ESP32::I2CDeviceManager i2cDeviceManager;
-#if defined(HAL_ESP32_SPI_BUSES)
+#if AP_SIM_ENABLED && defined(HAL_ESP32_SIM_SPI_DEVICES)
+// SIM-on-hardware: SPI devices are SITL chip models (SimSPIDevice.h)
+#include "SimSPIDevice.h"
+static ESP32::SimSPIDeviceManager spiDeviceManager;
+#elif defined(HAL_ESP32_SPI_BUSES)
 static ESP32::SPIDeviceManager spiDeviceManager;
 #else
 static Empty::SPIDeviceManager spiDeviceManager;
@@ -75,8 +108,26 @@ static Empty::Storage storageDriver;
 static ESP32::Storage storageDriver;
 #endif
 static ESP32::GPIO gpioDriver;
-#if AP_SIM_ENABLED
-static Empty::RCOutput rcoutDriver;
+#if AP_SIM_ENABLED && !HAL_ESP32_DSHOT_ENABLED
+extern const AP_HAL::HAL& hal;
+// SIM-on-hardware: outputs go to the simulated motors, as AP_HAL_ChibiOS does
+// (a DShot board uses ESP32::RCOutput, which also feeds the simulator and honours SIM_OH_MASK)
+class SimRCOutput : public Empty::RCOutput {
+    void write(uint8_t ch, uint16_t period_us) override {
+        if (ch < ARRAY_SIZE(hal.simstate->pwm_output)) {
+            hal.simstate->pwm_output[ch] = period_us;
+        }
+    }
+    uint16_t read(uint8_t ch) override {
+        return ch < ARRAY_SIZE(hal.simstate->pwm_output) ? hal.simstate->pwm_output[ch] : 0;
+    }
+    void read(uint16_t* period_us, uint8_t len) override {
+        for (uint8_t i = 0; i < len; i++) {
+            period_us[i] = read(i);
+        }
+    }
+};
+static SimRCOutput rcoutDriver;
 #else
 static ESP32::RCOutput rcoutDriver;
 #endif
@@ -85,6 +136,11 @@ static ESP32::Scheduler schedulerInstance;
 static ESP32::Util utilInstance;
 static Empty::OpticalFlow opticalFlowDriver;
 static Empty::Flash flashDriver;
+
+#if HAL_NUM_CAN_IFACES > 0
+// filled in by AP_CANManager for each interface that has a driver configured
+static ESP32::CANIface* canDrivers[HAL_NUM_CAN_IFACES];
+#endif
 
 #if AP_SIM_ENABLED
 static AP_HAL::SIMState xsimstate;
@@ -95,15 +151,15 @@ extern const AP_HAL::HAL& hal;
 HAL_ESP32::HAL_ESP32() :
     AP_HAL::HAL(
         &cons, //Console/mavlink
-        &serial1Driver, //Telem 1
-        &serial2Driver, //Telem 2
-        &serial3Driver, //GPS 1
-        &serial4Driver, //GPS 2
-        &serial5Driver, //Extra 1
-        &serial6Driver, //Extra 2
-        &serial7Driver, //Extra 3
-        &serial8Driver, //Extra 4
-        &serial9Driver, //Extra 5
+        ESP32_SERIAL_DRIVER(1, &serial1Driver), //Telem 1
+        ESP32_SERIAL_DRIVER(2, &serial2Driver), //Telem 2
+        ESP32_SERIAL_DRIVER(3, &serial3Driver), //GPS 1
+        ESP32_SERIAL_DRIVER(4, &serial4Driver), //GPS 2
+        ESP32_SERIAL_DRIVER(5, &serial5Driver), //Extra 1
+        ESP32_SERIAL_DRIVER(6, &serial6Driver), //Extra 2
+        ESP32_SERIAL_DRIVER(7, &serial7Driver), //Extra 3
+        ESP32_SERIAL_DRIVER(8, &serial8Driver), //Extra 4
+        ESP32_SERIAL_DRIVER(9, &serial9Driver), //Extra 5
         &i2cDeviceManager,
         &spiDeviceManager,
         nullptr,
@@ -123,7 +179,11 @@ HAL_ESP32::HAL_ESP32() :
 #if HAL_WITH_DSP
         &dspDriver,
 #endif
+#if HAL_NUM_CAN_IFACES > 0
+        (AP_HAL::CANIface**)canDrivers
+#else
         nullptr
+#endif
     )
 {}
 

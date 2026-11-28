@@ -16,14 +16,17 @@
 #include "AP_HAL_ESP32/Scheduler.h"
 #include "AP_HAL_ESP32/RCInput.h"
 #include "AP_HAL_ESP32/AnalogIn.h"
+#include "AP_HAL_ESP32/Util.h"
 #include "AP_Math/AP_Math.h"
 #include "SdCard.h"
 #include "Profile.h"
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/semphr.h"
 
 #include "esp_task_wdt.h"
+#include "esp_timer.h"
 
 #include <AP_HAL/AP_HAL.h>
 #include <AP_Scheduler/AP_Scheduler.h>
@@ -36,6 +39,7 @@ using namespace ESP32;
 extern const AP_HAL::HAL& hal;
 
 bool Scheduler::_initialized = true;
+bool Scheduler::_hal_initialized = false;
 
 Scheduler::Scheduler()
 {
@@ -73,6 +77,9 @@ void Scheduler::init()
     printf("%s:%d \n", __PRETTY_FUNCTION__, __LINE__);
 #endif
 
+    // before any driver or library asks whether this boot follows a watchdog reset
+    ((ESP32::Util *)hal.util)->persistent_data_load();
+
     hal.console->printf("%s:%d running with CONFIG_FREERTOS_HZ=%d\n", __PRETTY_FUNCTION__, __LINE__,CONFIG_FREERTOS_HZ);
 
     // keep main tasks that need speed on CPU 0
@@ -107,11 +114,12 @@ void Scheduler::init()
     }
 
     // pin this thread to Core 1 as it keeps all teh uart/s feed data, and we need that quick.
-    if (xTaskCreatePinnedToCore(_uart_thread, "APM_UART", UART_SS, this, UART_PRIO, &_uart_task_handle,FASTCPU) != pdPASS) {
-        hal.console->printf("FAILED to create task _uart_thread on FASTCPU\n");
+    // UART servicing moved to the slow core, leaving core 0 to the main loop and timer
+    if (xTaskCreatePinnedToCore(_uart_thread, "APM_UART", UART_SS, this, UART_PRIO, &_uart_task_handle,SLOWCPU) != pdPASS) {
+        hal.console->printf("FAILED to create task _uart_thread on SLOWCPU\n");
     } else {
-    	hal.console->printf("OK created task _uart_thread on FASTCPU\n");
-    }	  
+        hal.console->printf("OK created task _uart_thread on SLOWCPU\n");
+    }
 
     // we put those on the SLOW core as it mounts the sd card, and that often isn't connected.
     if (xTaskCreatePinnedToCore(_io_thread, "SchedulerIO:APM_IO", IO_SS, this, IO_PRIO, &_io_task_handle,SLOWCPU) != pdPASS) {
@@ -144,6 +152,24 @@ void IRAM_ATTR Scheduler::thread_create_trampoline(void *ctx)
     // delete the calling task
     vTaskDelete(NULL);
 }
+
+// board opt-in: CAN protocol threads get their stack from PSRAM
+#ifndef HAL_ESP32_CAN_THREAD_PSRAM_STACK
+#define HAL_ESP32_CAN_THREAD_PSRAM_STACK 0
+#endif
+// only with code in PSRAM: then flash writes keep the cache on (spi1_start() in IDF spi_flash_os_func_app.c)
+#define CAN_THREAD_PSRAM_STACK (HAL_ESP32_CAN_THREAD_PSRAM_STACK && CONFIG_SPIRAM_XIP_FROM_PSRAM && CONFIG_FREERTOS_TASK_CREATE_ALLOW_EXT_MEM)
+
+#if CAN_THREAD_PSRAM_STACK
+// as thread_create_trampoline, for a task made by xTaskCreatePinnedToCoreWithCaps()
+static void thread_create_trampoline_caps(void *ctx)
+{
+    AP_HAL::MemberProc *t = (AP_HAL::MemberProc *)ctx;
+    (*t)();
+    free(t);
+    vTaskDeleteWithCaps(NULL);
+}
+#endif
 
 /*
   create a new thread
@@ -192,8 +218,18 @@ bool Scheduler::thread_create(AP_HAL::MemberProc proc, const char *name, uint32_
     #define EXTRA_THREAD_SPACE 1024
     uint32_t actual_stack_size = requested_stack_size+EXTRA_THREAD_SPACE;
 
-    tskTaskControlBlock* xhandle;
-    BaseType_t xReturned = xTaskCreate(thread_create_trampoline, name, actual_stack_size, tproc, thread_priority, &xhandle);
+    // CAN protocol threads on core 1, which also serves the TWAI interrupt (CANIface.cpp)
+    const BaseType_t core = (base == PRIORITY_CAN) ? SLOWCPU : tskNO_AFFINITY;
+    BaseType_t xReturned = pdFAIL;
+#if CAN_THREAD_PSRAM_STACK
+    if (base == PRIORITY_CAN) {
+        xReturned = xTaskCreatePinnedToCoreWithCaps(thread_create_trampoline_caps, name, actual_stack_size, tproc,
+                                                    thread_priority, nullptr, core, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    }
+#endif
+    if (xReturned != pdPASS) {
+        xReturned = xTaskCreatePinnedToCore(thread_create_trampoline, name, actual_stack_size, tproc, thread_priority, nullptr, core);
+    }
     if (xReturned != pdPASS) {
         free(tproc);
         return false;
@@ -214,15 +250,61 @@ void IRAM_ATTR Scheduler::delay(uint16_t ms)
     }
 }
 
+#ifdef CONFIG_ESP_TIMER_SUPPORTS_ISR_DISPATCH_METHOD
+static esp_timer_handle_t main_wake_timer;
+static SemaphoreHandle_t main_wake_sem;
+
+// one-shot timer ISR: ends a main-thread sleep that is not a whole number of ticks
+static void IRAM_ATTR main_wake_cb(void *arg)
+{
+    BaseType_t woken = pdFALSE;
+    xSemaphoreGiveFromISR(main_wake_sem, &woken);
+    if (woken) {
+        esp_timer_isr_dispatch_need_yield();
+    }
+}
+#endif
+
 void IRAM_ATTR Scheduler::delay_microseconds(uint16_t us)
 {
     if (in_main_thread() && us < 100) {
         esp_rom_delay_us(us);
-    } else { // Minimum delay for FreeRTOS is 1ms
-        uint32_t tick = portTICK_PERIOD_MS * 1000;
-
-        vTaskDelay((us+tick-1)/tick);
+        return;
     }
+    sleep_blocking(us);
+}
+
+// block (never spin) so lower-priority threads on this core run meanwhile
+void IRAM_ATTR Scheduler::sleep_blocking(uint16_t us)
+{
+#ifdef CONFIG_ESP_TIMER_SUPPORTS_ISR_DISPATCH_METHOD
+    if (in_main_thread() && main_wake_timer != nullptr) {
+        // block for the real time, not a rounded-up tick, so other core-0 threads still run
+        xSemaphoreTake(main_wake_sem, 0);
+        if (esp_timer_start_once(main_wake_timer, us) == ESP_OK) {
+            xSemaphoreTake(main_wake_sem, pdMS_TO_TICKS(us/1000 + 2));
+            return;
+        }
+    }
+#endif
+    // Minimum delay for FreeRTOS is 1ms
+    uint32_t tick = portTICK_PERIOD_MS * 1000;
+    vTaskDelay((us+tick-1)/tick);
+}
+
+void IRAM_ATTR Scheduler::delay_microseconds_boost(uint16_t us)
+{
+    _called_boost = true;
+    delay_microseconds(us);
+}
+
+bool IRAM_ATTR Scheduler::check_called_boost(void)
+{
+    if (!_called_boost) {
+        return false;
+    }
+    _called_boost = false;
+    return true;
 }
 
 void IRAM_ATTR Scheduler::register_timer_process(AP_HAL::MemberProc proc)
@@ -422,7 +504,7 @@ void IRAM_ATTR Scheduler::_io_thread(void* arg)
 #endif
     mount_sdcard();
     Scheduler *sched = (Scheduler *)arg;
-    while (!sched->_initialized) {
+    while (!sched->_hal_initialized) {
         sched->delay_microseconds(1000);
     }
 #ifdef SCHEDDEBUG
@@ -453,16 +535,26 @@ void Scheduler::_storage_thread(void* arg)
     printf("%s:%d start \n", __PRETTY_FUNCTION__, __LINE__);
 #endif
     Scheduler *sched = (Scheduler *)arg;
-    while (!sched->_initialized) {
+    while (!sched->_hal_initialized) {
         sched->delay_microseconds(10000);
     }
 #ifdef SCHEDDEBUG
     printf("%s:%d initialised \n", __PRETTY_FUNCTION__, __LINE__);
 #endif
+    uint8_t persist_count = 0;
+    uint8_t memcheck_count = 0;
     while (true) {
         sched->delay_microseconds(1000);
         // process any pending storage writes
         hal.storage->_timer_tick();
+        if (++persist_count >= 100) {
+            persist_count = 0;
+            ((ESP32::Util *)hal.util)->persistent_data_save();
+            if (++memcheck_count >= 10) {
+                memcheck_count = 0;
+                ((ESP32::Util *)hal.util)->memory_check();
+            }
+        }
         //print_profile();
     }
 }
@@ -487,7 +579,7 @@ void IRAM_ATTR Scheduler::_uart_thread(void *arg)
     printf("%s:%d start \n", __PRETTY_FUNCTION__, __LINE__);
 #endif
     Scheduler *sched = (Scheduler *)arg;
-    while (!sched->_initialized) {
+    while (!sched->_hal_initialized) {
         sched->delay_microseconds(2000);
     }
 #ifdef SCHEDDEBUG
@@ -547,17 +639,33 @@ void IRAM_ATTR Scheduler::_main_thread(void *arg)
 #endif
     Scheduler *sched = (Scheduler *)arg;
 
+#ifdef CONFIG_ESP_TIMER_SUPPORTS_ISR_DISPATCH_METHOD
+    main_wake_sem = xSemaphoreCreateBinary();
+    const esp_timer_create_args_t wake_args = {
+        .callback = main_wake_cb,
+        .arg = nullptr,
+        .dispatch_method = ESP_TIMER_ISR,
+        .name = "apm_wake",
+        .skip_unhandled_events = false,
+    };
+    if (main_wake_sem == nullptr || esp_timer_create(&wake_args, &main_wake_timer) != ESP_OK) {
+        main_wake_timer = nullptr;
+    }
+#endif
+
 #if AP_HAL_ANALOGIN_ENABLED
     hal.analogin->init();
 #endif
     hal.rcout->init();
 
+    _hal_initialized = true;
     sched->callbacks->setup();
 
     sched->set_system_initialized();
 
-    //initialize WTD for current thread on FASTCPU, all cores will be (1 << CONFIG_FREERTOS_NUMBER_OF_CORES) - 1
-    wdt_init( TWDT_TIMEOUT_MS, 1 << FASTCPU ); // 3 sec
+    // task watchdog on the main thread only: a saturated main loop rarely lets IDLE0 run, so watching the
+    // idle task would trip falsely (the interrupt watchdog covers hard hangs)
+    wdt_init( TWDT_TIMEOUT_MS, 0 ); // 3 sec
 
 
 #ifdef SCHEDDEBUG
@@ -565,7 +673,11 @@ void IRAM_ATTR Scheduler::_main_thread(void *arg)
 #endif
     while (true) {
         sched->callbacks->loop();
-        sched->delay_microseconds(250);
+        // as ChibiOS: give lower-priority core-0 threads 50 us unless the INS wait already gave up time
+        // (it was an unconditional 250 us, 10 % of a 400 Hz loop)
+        if (!sched->check_called_boost()) {
+            sched->sleep_blocking(50);  // delay_microseconds() would spin for so short a time
+        }
 
         // run stats periodically
 #ifdef SCHEDDEBUG

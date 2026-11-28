@@ -54,15 +54,6 @@
 #include "freertos/semphr.h"
 #include "xtensa_api.h"
 #include "freertos/task.h"
-#include "freertos/ringbuf.h"
-#include "soc/dport_reg.h"
-#include "esp_pm.h"
-#include "soc/soc_memory_layout.h"
-//#include "hal/i2c_hal.h"
-#include "soc/i2c_periph.h"
-#include "driver/i2c.h"
-//#include "driver/periph_ctrl.h"
-#include "lwip/netdb.h"
 #include "i2c_sw.h"
 
 /* max clock stretching counter */
@@ -666,7 +657,7 @@ int i2c_read_regs(_i2c_bus_t* bus, uint16_t addr, uint16_t reg,
 
     /* Handle endianness of register if 16 bit */
     if (flags & I2C_REG16) {
-        reg_end = htons(reg); /* Make sure register is in big-endian on I2C bus */
+        reg_end = __builtin_bswap16(reg); /* Make sure register is in big-endian on I2C bus */
     }
 
     /* First set ADDR and register with no stop */
@@ -707,7 +698,7 @@ int i2c_write_regs(_i2c_bus_t* bus, uint16_t addr, uint16_t reg,
 
     /* Handle endianness of register if 16 bit */
     if (flags & I2C_REG16) {
-        reg_end = htons(reg); /* Make sure register is in big-endian on I2C bus */
+        reg_end = __builtin_bswap16(reg); /* Make sure register is in big-endian on I2C bus */
     }
 
     /* First set ADDR and register with no stop */

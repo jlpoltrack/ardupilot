@@ -36,6 +36,11 @@
 #include <AP_Common/ExpandingString.h>
 
 #include "esp_mac.h"
+#include "esp_attr.h"
+#include <GCS_MAVLink/GCS_config.h>
+#if HAL_GCS_ENABLED
+#include <GCS_MAVLink/GCS.h>
+#endif
 
 extern const AP_HAL::HAL& hal;
 
@@ -47,8 +52,71 @@ using namespace ESP32;
 */
 uint32_t Util::available_memory(void)
 {
-    return heap_caps_get_largest_free_block(MALLOC_CAP_DEFAULT);
+    // total free bytes, as ChibiOS reports: O(1). The largest free block walks the whole heap, and
+    // AP_DAL reads this every EKF frame (3.6 % of core 0 in flight on the S3).
+#if CONFIG_SPIRAM_USE_MALLOC
+    // malloc() can use PSRAM, so count it (MALLOC_CAP_DEFAULT includes it)
+    return heap_caps_get_free_size(MALLOC_CAP_DEFAULT);
+#else
+    // malloc() never uses PSRAM here, so callers checking room before an allocation must not count it
+    return heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+#endif
+}
 
+// internal RAM headroom below which arming is refused; a new thread stack needs one contiguous block
+#ifndef HAL_ESP32_MIN_INTERNAL_FREE
+#define HAL_ESP32_MIN_INTERNAL_FREE 8192
+#endif
+#ifndef HAL_ESP32_MIN_INTERNAL_BLOCK
+#define HAL_ESP32_MIN_INTERNAL_BLOCK 4096
+#endif
+
+static const uint32_t INTERNAL_CAPS = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+
+void Util::mem_info(ExpandingString &str)
+{
+    struct {
+        const char *name;
+        uint32_t caps;
+    } types[] = {
+        { "internal", INTERNAL_CAPS },
+        { "dma", MALLOC_CAP_DMA },
+        { "psram", MALLOC_CAP_SPIRAM },
+    };
+    str.printf("type     free     min_free largest\n");
+    for (const auto &t : types) {
+        str.printf("%-8s %-8u %-8u %u\n", t.name,
+                   (unsigned)heap_caps_get_free_size(t.caps),
+                   (unsigned)heap_caps_get_minimum_free_size(t.caps),
+                   (unsigned)heap_caps_get_largest_free_block(t.caps));
+    }
+}
+
+bool Util::arming_checks(size_t buflen, char *buffer) const
+{
+    const uint32_t free_bytes = heap_caps_get_free_size(INTERNAL_CAPS);
+    const uint32_t largest = heap_caps_get_largest_free_block(INTERNAL_CAPS);
+    if (free_bytes < HAL_ESP32_MIN_INTERNAL_FREE || largest < HAL_ESP32_MIN_INTERNAL_BLOCK) {
+        hal.util->snprintf(buffer, buflen, "Low internal RAM: %u free, largest block %u",
+                           (unsigned)free_bytes, (unsigned)largest);
+        return false;
+    }
+    return true;
+}
+
+// 1 Hz from the storage thread: warn once if internal RAM ever drops below the arming threshold
+void Util::memory_check()
+{
+    if (_low_memory_warned) {
+        return;
+    }
+    const uint32_t min_free = heap_caps_get_minimum_free_size(INTERNAL_CAPS);
+    if (min_free < HAL_ESP32_MIN_INTERNAL_FREE) {
+        _low_memory_warned = true;
+#if HAL_GCS_ENABLED
+        GCS_SEND_TEXT(MAV_SEVERITY_WARNING, "Internal RAM low: min %u bytes free", (unsigned)min_free);
+#endif
+    }
 }
 
 /*
@@ -74,12 +142,19 @@ void* Util::malloc_type(size_t size, AP_HAL::Util::Memory_Type mem_type)
     //For most purposes, the standard libc malloc() and free() functions can be used for heap allocation without any special consideration.
     //	return malloc(size);
 
-    if (mem_type == AP_HAL::Util::MEM_DMA_SAFE) {
+    switch (mem_type) {
+    case AP_HAL::Util::MEM_DMA_SAFE:
         return heap_caps_calloc(1, size, MALLOC_CAP_DMA);
-        //} else if (mem_type == AP_HAL::Util::MEM_FAST) {
-        //   return heap_caps_calloc(1, size, MALLOC_CAP_32BIT); //WARNING 32bit memory cannot use unless 32bit access
-    } else {
+    case AP_HAL::Util::MEM_FAST:
+        // hot data (the EKF cores): internal RAM, falling back to anywhere rather than failing
+        if (void *p = heap_caps_calloc(1, size, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)) {
+            return p;
+        }
         return heap_caps_calloc(1, size, MALLOC_CAP_8BIT);
+    case AP_HAL::Util::MEM_FILESYSTEM:
+    default:
+        // malloc policy: PSRAM above CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL when SPIRAM_USE_MALLOC is set
+        return calloc(1, size);
     }
 }
 
@@ -205,16 +280,46 @@ bool Util::get_system_id_unformatted(uint8_t buf[], uint8_t &len)
     return true;
 }
 
+namespace {
+struct PersistentStore {
+    uint32_t magic;
+    uint32_t size;
+    AP_HAL::Util::PersistentData data;
+};
+// survives software, panic and watchdog resets; garbage after power-on, hence the magic
+RTC_NOINIT_ATTR PersistentStore rtc_persistent;
+const uint32_t PERSISTENT_MAGIC = 0x41505044;
+}
+
 // return true if the reason for the reboot was a watchdog reset
 bool Util::was_watchdog_reset() const
 {
-    return false;
-    esp_reset_reason_t reason = esp_reset_reason();
+    return _was_watchdog_reset;
+}
 
-    return reason == ESP_RST_PANIC
-           || reason == ESP_RST_PANIC
-           || reason == ESP_RST_TASK_WDT
-           || reason == ESP_RST_WDT;
+// call once, early in boot, before anything reads was_watchdog_reset()
+void Util::persistent_data_load()
+{
+    const esp_reset_reason_t reason = esp_reset_reason();
+    _was_watchdog_reset = reason == ESP_RST_PANIC
+                          || reason == ESP_RST_INT_WDT
+                          || reason == ESP_RST_TASK_WDT
+                          || reason == ESP_RST_WDT
+                          || reason == ESP_RST_CPU_LOCKUP;
+    if (_was_watchdog_reset && rtc_persistent.magic == PERSISTENT_MAGIC &&
+        rtc_persistent.size == sizeof(rtc_persistent.data)) {
+        persistent_data = rtc_persistent.data;
+        last_persistent_data = persistent_data;
+    }
+    rtc_persistent.magic = 0;
+}
+
+// called at 10 Hz from a core-1 thread, so it still runs while the main loop is stuck
+void Util::persistent_data_save()
+{
+    rtc_persistent.data = persistent_data;
+    rtc_persistent.size = sizeof(rtc_persistent.data);
+    rtc_persistent.magic = PERSISTENT_MAGIC;
 }
 
 /*

@@ -25,6 +25,15 @@ namespace ESP32
 
 UARTDesc uart_desc[] = {HAL_ESP32_UART_DEVICES};
 
+bool UARTDriver::is_usb() const
+{
+#ifdef USB_SERIAL_JTAG
+    return uart_num < ARRAY_SIZE(uart_desc) && uart_desc[uart_num].port == USB_SERIAL_JTAG;
+#else
+    return false;
+#endif
+}
+
 void UARTDriver::vprintf(const char *fmt, va_list ap)
 {
 
@@ -46,6 +55,26 @@ void UARTDriver::_begin(uint32_t b, uint16_t rxS, uint16_t txS)
 
     if (uart_num < ARRAY_SIZE(uart_desc)) {
         uart_port_t p = uart_desc[uart_num].port;
+#ifdef USB_SERIAL_JTAG
+        if (is_usb()) {
+            // USB has no baud rate; the driver keeps its own ISR-fed buffers
+            if (!_initialized) {
+                usb_serial_jtag_driver_config_t usb_config = {
+                    .tx_buffer_size = 1024,
+                    .rx_buffer_size = 1024,
+                };
+                if (!usb_serial_jtag_is_driver_installed()) {
+                    usb_serial_jtag_driver_install(&usb_config);
+                }
+                _readbuf.set_size(RX_BUF_SIZE);
+                _writebuf.set_size(TX_BUF_SIZE);
+                _uart_owner_thd = xTaskGetCurrentTaskHandle();
+                _initialized = true;
+            }
+            _baudrate = b;
+            return;
+        }
+#endif
         if (!_initialized) {
 
             uart_config_t config = {
@@ -79,7 +108,10 @@ void UARTDriver::_begin(uint32_t b, uint16_t rxS, uint16_t txS)
 void UARTDriver::_end()
 {
     if (_initialized) {
-        uart_driver_delete(uart_desc[uart_num].port);
+        // the USB driver stays installed, so the host keeps its port
+        if (!is_usb()) {
+            uart_driver_delete(uart_desc[uart_num].port);
+        }
         _readbuf.set_size(0);
         _writebuf.set_size(0);
     }
@@ -88,6 +120,9 @@ void UARTDriver::_end()
 
 void UARTDriver::_flush()
 {
+    if (is_usb()) {
+        return;
+    }
     uart_port_t p = uart_desc[uart_num].port;
     uart_flush(p);
 }
@@ -157,6 +192,11 @@ void IRAM_ATTR UARTDriver::read_data()
     uart_port_t p = uart_desc[uart_num].port;
     int count = 0;
     do {
+#ifdef USB_SERIAL_JTAG
+        if (is_usb()) {
+            count = usb_serial_jtag_read_bytes(_buffer, MIN(sizeof(_buffer), _readbuf.space()), 0);
+        } else
+#endif
         count = uart_read_bytes(p, _buffer, sizeof(_buffer), 0);
         if (count > 0) {
             _readbuf.write(_buffer, count);
@@ -172,6 +212,11 @@ void IRAM_ATTR UARTDriver::write_data()
     do {
         count = _writebuf.peekbytes(_buffer, sizeof(_buffer));
         if (count > 0) {
+#ifdef USB_SERIAL_JTAG
+            if (is_usb()) {
+                count = usb_serial_jtag_write_bytes(_buffer, count, 0);
+            } else
+#endif
             count = uart_tx_chars(p, (const char*) _buffer, count);
             _writebuf.advance(count);
         }

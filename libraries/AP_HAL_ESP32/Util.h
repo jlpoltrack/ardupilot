@@ -51,10 +51,21 @@ public:
     // return true if the reason for the reboot was a watchdog reset
     bool was_watchdog_reset() const override;
 
+    // persistent data across watchdog/panic resets, kept in RTC no-init memory (as ChibiOS backup registers)
+    void persistent_data_load();
+    void persistent_data_save();
+
+    // internal RAM headroom: @SYS/memory.txt, a pre-arm check, and a one-off warning if it runs low
+    void mem_info(ExpandingString &str) override;
+    bool arming_checks(size_t buflen, char *buffer) const override;
+    void memory_check();
+
     // request information on running threads
     void thread_info(ExpandingString &str) override;
 
 private:
+    bool _was_watchdog_reset;
+    bool _low_memory_warned;
 #ifdef HAL_PWM_ALARM
     struct ToneAlarmPwmGroup {
         pwmchannel_t chan;

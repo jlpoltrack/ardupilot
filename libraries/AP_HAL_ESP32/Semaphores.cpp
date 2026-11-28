@@ -88,7 +88,8 @@ BinarySemaphore::BinarySemaphore(bool initial_state)
 
 bool BinarySemaphore::wait(uint32_t timeout_us)
 {
-    TickType_t ticks = pdMS_TO_TICKS(timeout_us / 1000U);
+    // round up: a sub-tick timeout must still block, or callers that loop on it spin
+    TickType_t ticks = pdMS_TO_TICKS(timeout_us / 1000U + ((timeout_us % 1000U) != 0 ? 1U : 0U));
     return xSemaphoreTake(_sem, ticks) == pdTRUE;
 }
 

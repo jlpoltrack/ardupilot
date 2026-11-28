@@ -25,3 +25,7 @@ public:
     HAL_ESP32();
     void run(int argc, char* const* argv, Callbacks* callbacks) const override;
 };
+
+#if HAL_NUM_CAN_IFACES > 0
+typedef ESP32::CANIface HAL_CANIface;
+#endif
