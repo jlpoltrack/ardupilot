@@ -94,6 +94,7 @@ private:
         uint32_t num_events;
         uint32_t bus_errors;    // bit, form, stuff and ACK errors seen by the controller
         uint32_t arb_lost;
+        uint32_t tx_stalled;    // frames resubmitted after no tx_done for TX_STALL_US
         uint32_t last_error_flags;
     } stats;
 
@@ -114,6 +115,7 @@ private:
     twai_frame_t _hw_frame;     // what the IDF driver points at while a frame is in flight
     uint32_t _tx_seq;
     int8_t _inflight;           // index into _tx, or -1
+    uint64_t _inflight_us;      // when the frame in flight was handed to the driver
     bool _tx_arb_lost;          // the frame in flight lost arbitration
 
     bool _initialised;

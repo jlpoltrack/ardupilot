@@ -31,6 +31,9 @@
 #define HAL_ESP32_CAN_ISR_CORE 1
 #endif
 
+// a frame in flight this long without tx_done is resubmitted (a 1 Mbit/s frame takes ~0.13 ms)
+static const uint64_t TX_STALL_US = 20000;
+
 using namespace ESP32;
 
 static_assert(HAL_NUM_CAN_IFACES <= SOC_TWAI_CONTROLLER_NUM, "more CAN interfaces than on-chip TWAI controllers");
@@ -301,6 +304,7 @@ bool CANIface::tx_select_locked(uint64_t now)
     _hw_frame.buffer = frame.data;
     _hw_frame.buffer_len = rtr ? 0 : frame.dlc;
     _inflight = best;
+    _inflight_us = now;
     _tx_arb_lost = false;
     return true;
 }
@@ -330,6 +334,21 @@ void CANIface::poll(uint64_t now)
             _recovering = false;
         }
     }
+
+    // a cross-core race in the IDF driver can strand a queued frame with no tx_done to follow;
+    // resubmitting restarts the controller, at worst sending that frame twice
+    bool resubmit = false;
+    portENTER_CRITICAL(&_lock);
+    if (_inflight >= 0 && !_busoff && now - _inflight_us > TX_STALL_US) {
+        _inflight_us = now;
+        stats.tx_stalled++;
+        resubmit = true;
+    }
+    portEXIT_CRITICAL(&_lock);
+    if (resubmit) {
+        IGNORE_RETURN(twai_node_transmit(_node, &_hw_frame, 0));
+    }
+
     tx_kick(now);
 }
 
@@ -443,6 +462,7 @@ void CANIface::get_stats(ExpandingString &str)
                "num_events:     %lu\n"
                "bus_errors:     %lu\n"
                "arb_lost:       %lu\n"
+               "tx_stalled:     %lu\n"
                "error_flags:    %lx\n"
                "state:          %u\n"
                "tec:            %u\n"
@@ -460,6 +480,7 @@ void CANIface::get_stats(ExpandingString &str)
                (unsigned long)s.num_events,
                (unsigned long)s.bus_errors,
                (unsigned long)s.arb_lost,
+               (unsigned long)s.tx_stalled,
                (unsigned long)s.last_error_flags,
                unsigned(status.state),
                unsigned(status.tx_error_count),
