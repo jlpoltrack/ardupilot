@@ -79,7 +79,7 @@ with that disconnected baseline, not with the connected numbers above. Cause of 
 - Scheduler: upstream overtime margin, interrupt watchdog on, task watchdog on the main thread, ChibiOS-style yield.
 - Watchdog resets now detected, with persistent data in RTC memory; tested in flight with the MAVLink lockup
   trigger (`esp32_bench.py lockup`): reboot, first heartbeat 11.2 s later, `WDG:` reports as on ChibiOS. Copter
-  comes back disarmed (only Plane re-arms). Boot takes about 8 s, against 1-2 s on ChibiOS.
+  comes back disarmed; Plane skips its pre-arm checks so the operator can re-arm in flight (Plane test, 2026-11-27: watchdog reset reported, reboot to heartbeat 10.5 s). Boot takes about 8 s, against 1-2 s on ChibiOS.
 - Built by subagents, compile-only so far: CAN driver on IDF 6.1's TWAI API (`esp32s3-can-gpio.md`), GPIO
   interrupts, DShot150/300/600 and bidirectional DShot (`esp32s3-dshot.md`), simulated SPI/I2C/UART sensors
   (`esp32s3-sim-sensors.md`). The CAN driver gained a test-only self-test option (`HAL_ESP32_CAN_SELF_TEST`).

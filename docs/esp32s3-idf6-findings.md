@@ -544,8 +544,8 @@ false unconditionally. It now reports panic, interrupt, task and other watchdog 
 so it still runs while the main loop is stuck), loaded in `Scheduler::init` before any driver asks.
 Test (`esp32_bench.py lockup`, no debugger attached): in GUIDED flight the MAVLink crash trigger 42/24/71/93 hung the
 main loop; the task watchdog (3 s) rebooted the board; first heartbeat 11.2 s after the command; then
-`WDG: T43 ... MC246` every 10 s (task 43 running, last command 246), as on ChibiOS. Copter comes back disarmed (only
-Plane re-arms after a watchdog). Open item: about 8 s from reset to heartbeat, against 1-2 s on ChibiOS.
+`WDG: T43 ... MC246` every 10 s (task 43 running, last command 246), as on ChibiOS. Copter comes back disarmed (neither vehicle re-arms itself;
+Plane instead skips its pre-arm checks after a watchdog reset, so the operator can re-arm in flight). Open item: about 8 s from reset to heartbeat, against 1-2 s on ChibiOS.
 
 ## Review: S3 performance plan (Fable subagent, 2026-11-27; analysis only, nothing built)
 
