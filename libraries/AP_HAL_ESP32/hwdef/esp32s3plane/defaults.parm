@@ -1,0 +1,67 @@
+# simulator attitude for control: EKF3 still runs in full (no compass, as on the bench copter boards)
+AHRS_EKF_TYPE 10
+
+INS_ACCOFFS_X   0.001
+INS_ACCOFFS_Y   0.001
+INS_ACCOFFS_Z   0.001
+INS_ACCSCAL_X   1.001
+INS_ACCSCAL_Y   1.001
+INS_ACCSCAL_Z   1.001
+# simulated SPI ICM-42688 (bus 0, cs 0): IDs match so no accel cal is needed
+INS_ACC_ID 3407874
+INS_GYR_ID 3407874
+
+SIM_MAG1_DEVID 97539
+SIM_RATE_HZ 400
+# target loop rate (Plane's own default is 50); esp32_bench.py compare --rates sweeps it
+SCHED_LOOP_RATE 200
+
+BRD_RTC_TYPES 2
+BRD_HEAT_TARG 25
+BRD_SAFETY_DEFLT 0
+
+# real u-blox driver on SERIAL5 (virtual UART), simulated NEO-M8N at 10 Hz (stands in for the DroneCAN GPS)
+GPS1_TYPE 2
+GPS1_RATE_MS 100
+SERIAL5_PROTOCOL 5
+SIM_GPS1_TYPE 1
+SIM_GPS1_UBXMDL 4
+SIM_GPS1_HZ 10
+
+# ELRS: CRSF on SERIAL4 (virtual UART) with passthrough telemetry; no flight-mode channel, so the bench
+# script's mode changes stick
+SERIAL4_PROTOCOL 23
+RC_PROTOCOLS 1
+RC_OPTIONS 256
+FLTMODE_CH 0
+
+# MSP DisplayPort OSD on SERIAL2, telemetry radio (MAVLink 2, 57600) on SERIAL3; nothing attached
+SERIAL2_PROTOCOL 42
+SERIAL2_BAUD 115
+OSD_TYPE 5
+SERIAL3_PROTOCOL 2
+SERIAL3_BAUD 57
+
+# outputs: 1 aileron, 2 elevator, 3 throttle (motor 1), 4 rudder, 5 throttle (motor 2), 6-12 spare servos
+SERVO1_FUNCTION 4
+SERVO2_FUNCTION 19
+SERVO3_FUNCTION 70
+SERVO4_FUNCTION 21
+SERVO5_FUNCTION 70
+SERVO6_FUNCTION 1
+SERVO7_FUNCTION 1
+SERVO8_FUNCTION 1
+SERVO9_FUNCTION 1
+SERVO10_FUNCTION 1
+SERVO11_FUNCTION 1
+SERVO12_FUNCTION 1
+# motors on DShot300, bidirectional (channels 3 and 5 = mask 20); all 12 outputs driven on the pins
+SERVO_BLH_MASK 20
+SERVO_BLH_OTYPE 5
+SERVO_BLH_BDMASK 20
+SERVO_BLH_POLES 14
+SIM_OH_MASK 4095
+
+# DroneCAN on the first CAN port, 1 Mbit/s; the controller is in self-test (frames loop back)
+CAN_P1_DRIVER 1
+CAN_P1_BITRATE 1000000

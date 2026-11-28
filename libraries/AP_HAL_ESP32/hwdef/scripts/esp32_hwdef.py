@@ -40,6 +40,9 @@ class ESP32HWDef(hwdef.HWDef):
         # list of SDSPI pin configurations
         self.esp32_sdspi = []
 
+        # list of ESP32_CAN (TWAI controller) pin pairs
+        self.esp32_can = []
+
     def write_hwdef_header_content(self, f):
         for d in self.alllines:
             if d.startswith('define '):
@@ -54,6 +57,7 @@ class ESP32HWDef(hwdef.HWDef):
         self.write_RCOUT_config(f)
         self.write_ADC_config(f)
         self.write_SDSPI_config(f)
+        self.write_CAN_config(f)
 
     def process_line(self, line, depth):
         '''process one line of pin definition file'''
@@ -64,6 +68,8 @@ class ESP32HWDef(hwdef.HWDef):
         a = self.split_line(line, posix=False)
         if a[0] == 'ESP32_I2CBUS':
             self.process_line_esp32_i2cbus(line, depth, a)
+        if a[0] == 'ESP32_I2CBUS_SIM':
+            self.process_line_esp32_i2cbus_sim(line, depth, a)
 
         if a[0] == 'ESP32_SPIBUS':
             self.process_line_esp32_spibus(line, depth, a)
@@ -82,16 +88,29 @@ class ESP32HWDef(hwdef.HWDef):
         if a[0] == 'ESP32_SDSPI':
             self.process_line_esp32_sdspi(line, depth, a)
 
+        if a[0] == 'ESP32_CAN':
+            self.process_line_esp32_can(line, depth, a)
+
         super(ESP32HWDef, self).process_line(line, depth, a)
 
     # ESP32_I2CBUS support:
     def process_line_esp32_i2cbus(self, line, depth, a):
         self.esp32_i2cbus.append(a[1:])
 
+    # ESP32_I2CBUS_SIM SITLBUS INTERNAL: a bus served by the SITL I2C chip models (SIM_ENABLED builds only)
+    def process_line_esp32_i2cbus_sim(self, line, depth, a):
+        if len(a) != 3:
+            self.error(f"Badly formed ESP32_I2CBUS_SIM line {a} {len(a)=} want=3")
+        self.esp32_i2cbus.append(['SIM'] + a[1:])
+
     def write_I2C_bus_table(self, f):
         '''write I2C bus table'''
         buslist = []
         for bus in self.esp32_i2cbus:
+            if bus[0] == 'SIM':
+                (_, sim_bus, internal) = bus
+                buslist.append(f"{{ .port=I2C_NUM_0, .sda=GPIO_NUM_NC, .scl=GPIO_NUM_NC, .speed=400*KHZ, .internal={internal}, .soft=false, .sim=true, .sim_bus={sim_bus} }}")  # noqa:E501
+                continue
             if len(bus) != 6:
                 self.error(f"Badly formed ESP32_I2CBUS line {bus} {len(bus)=} want=6")
             (port, sda, scl, speed, internal, soft) = bus
@@ -153,6 +172,23 @@ class ESP32HWDef(hwdef.HWDef):
     def process_line_esp32_adc(self, line, depth, a):
         (pin, gain, ardupilotpin) = a[1:]
         self.esp32_adcs.append(self.ADCPin(pin, gain, ardupilotpin))
+
+    # ESP32_CAN support: one line per TWAI controller, "ESP32_CAN TXPIN RXPIN"
+    def process_line_esp32_can(self, line, depth, a):
+        if len(a) != 3:
+            self.error(f"Badly formed ESP32_CAN line {a} {len(a)=} want=3")
+        self.esp32_can.append(a[1:])
+
+    def write_CAN_config(self, f):
+        '''write CAN interface count and pins'''
+        if len(self.esp32_can) == 0:
+            return
+        f.write(f"#define HAL_NUM_CAN_IFACES {len(self.esp32_can)}\n")
+        for (i, (txpin, rxpin)) in enumerate(self.esp32_can, start=1):
+            f.write(f"#define HAL_ESP32_CAN{i}_TX_PIN {txpin}\n")
+            f.write(f"#define HAL_ESP32_CAN{i}_RX_PIN {rxpin}\n")
+        # the waf build adds the CAN libraries when it sees this
+        self.env_vars['HAL_NUM_CAN_IFACES'] = str(len(self.esp32_can))
 
     def write_SPI_device_table(self, f):
         '''write SPI device table'''

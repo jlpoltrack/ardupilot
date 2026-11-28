@@ -1,0 +1,98 @@
+# Plane reference: the owner's peripheral set on an ESP32-S3 N4R2, simulation on the chip.
+# Real drivers against simulated chips: SPI IMU, I2C baro, CRSF/ELRS with passthrough telemetry, GPS (UBX,
+# standing in for the DroneCAN GPS); real UARTs for MSP OSD and a telemetry radio (nothing attached);
+# 10 servos + 2 bidirectional-DShot motors; DroneCAN in controller self-test (no transceiver)
+define HAL_ESP32_BOARD_NAME "esp32s3plane"
+
+env SIM_ENABLED 1
+
+define HAL_INS_DEFAULT HAL_INS_NONE
+define AP_COMPASS_ENABLE_DEFAULT 0
+
+# MAVLink on SERIAL0 over the built-in USB-Serial/JTAG
+#             PORT             RXPIN        TXPIN
+ESP32_SERIAL  USB_SERIAL_JTAG  GPIO_NUM_NC  GPIO_NUM_NC
+
+# log over MAVLink (no SD card; esp32_bench.py acknowledges the blocks); no filesystem; no Lua (its heap
+# would need PSRAM placement)
+define HAL_LOGGING_FILESYSTEM_ENABLED 0
+define HAL_LOGGING_DATAFLASH_ENABLED 0
+define HAL_LOGGING_MAVLINK_ENABLED 1
+define HAL_LOGGING_BACKENDS_DEFAULT 2
+define AP_FILESYSTEM_ESP32_ENABLED 0
+define AP_SCRIPTING_LUA_ENABLED 0
+
+# 1 MB-class feature set
+define AP_FENCE_ENABLED 1
+define AP_AVOIDANCE_ENABLED 1
+define AP_CAMERA_ENABLED 1
+define HAL_MOUNT_ENABLED 1
+define AP_RPM_ENABLED 1
+define AP_LANDINGGEAR_ENABLED 1
+define HAL_BUTTON_ENABLED 1
+define AP_GRIPPER_ENABLED 1
+define HAL_GYROFFT_ENABLED 1
+define HAL_INS_TEMPERATURE_CAL_ENABLE 1
+define HAL_ADSB_ENABLED 1
+define AP_COMPASS_BACKEND_DEFAULT_ENABLED 1
+define AP_AIRSPEED_ENABLED 1
+
+# hardware UARTs, in serial-table order: SERIAL3 = telemetry radio, SERIAL2 = MSP DisplayPort OSD
+#             PORT        RXPIN        TXPIN
+ESP32_SERIAL  UART_NUM_1  GPIO_NUM_18  GPIO_NUM_17
+ESP32_SERIAL  UART_NUM_2  GPIO_NUM_16  GPIO_NUM_15
+
+# outputs: 1 aileron, 2 elevator, 3 motor 1 (DShot), 4 rudder, 5 motor 2 (DShot), 6-12 servos.
+# The MCPWM driver's maximum is 12 channels; DShot channels also take an MCPWM slot
+ESP32_RCOUT GPIO_NUM_1
+ESP32_RCOUT GPIO_NUM_2
+ESP32_RCOUT GPIO_NUM_33
+ESP32_RCOUT GPIO_NUM_6
+ESP32_RCOUT GPIO_NUM_34
+ESP32_RCOUT GPIO_NUM_7
+ESP32_RCOUT GPIO_NUM_8
+ESP32_RCOUT GPIO_NUM_9
+ESP32_RCOUT GPIO_NUM_10
+ESP32_RCOUT GPIO_NUM_11
+ESP32_RCOUT GPIO_NUM_12
+ESP32_RCOUT GPIO_NUM_13
+define HAL_ESP32_DSHOT_ENABLED 1
+define HAL_WITH_BIDIR_DSHOT
+
+# DroneCAN; the TWAI controller loops frames back internally (no transceiver on the bench)
+#          TXPIN       RXPIN
+ESP32_CAN  GPIO_NUM_5  GPIO_NUM_4
+define DRONECAN_NODE_POOL_SIZE 4096
+define HAL_ESP32_CAN_SELF_TEST 1
+# DroneCAN peripherals on this vehicle: GPS, compass, battery monitor
+define AP_GPS_DRONECAN_ENABLED 1
+define AP_COMPASS_DRONECAN_ENABLED 1
+define AP_BATTERY_UAVCAN_BATTERYINFO_ENABLED 1
+# CAN protocol threads get their stack from PSRAM (safe with code in PSRAM; docs/esp32s3-can-gpio.md)
+define HAL_ESP32_CAN_THREAD_PSRAM_STACK 1
+
+# simulated SPI IMU (real Invensensev3 driver)
+define AP_SIM_INS_ENABLED 0
+define AP_SIM_INVENSENSEV3_SPI_ENABLED 1
+define AP_SIM_INVENSENSEV3_SPI_BUS 0
+define AP_SIM_INVENSENSEV3_SPI_CS 0
+define HAL_ESP32_SIM_SPI_DEVICES {"icm42688", 0, 0}
+IMU Invensensev3 SPI:icm42688 ROTATION_NONE
+
+# simulated I2C baro (real MS5611 driver)
+define AP_SIM_BARO_ENABLED 0
+define AP_SIM_MS5611_ENABLED 1
+undef HAL_BARO_ALLOW_INIT_NO_BARO
+#                 SITLBUS  INTERNAL
+ESP32_I2CBUS_SIM  2        true
+BARO MS5611 I2C:0:0x77
+
+# simulated serial devices on virtual UARTs: CRSF on SERIAL4, GPS on SERIAL5
+define AP_SIM_CRSF_ENABLED 1
+define HAL_ESP32_SIM_SERIAL_CRSF 4
+define HAL_ESP32_SIM_SERIAL_GPS 5
+
+# MSP DisplayPort OSD
+define HAL_MSP_ENABLED 1
+define HAL_WITH_MSP_DISPLAYPORT 1
+define OSD_ENABLED 1

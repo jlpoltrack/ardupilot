@@ -1,0 +1,24 @@
+# ESP32-S3 N4R2: 4 MB flash, 2 MB quad PSRAM; code executes in place from PSRAM
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_QUAD=y
+CONFIG_SPIRAM_SPEED_80M=y
+# malloc() may use PSRAM for blocks above 2 KB (logger, MAVLink log blocks, scripting, buffers); smaller ones and
+# MEM_FAST / MEM_DMA_SAFE stay internal. Keep 32 KB internal for stacks and DMA
+CONFIG_SPIRAM_USE_MALLOC=y
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=2048
+CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL=32768
+CONFIG_ESP_CONSOLE_UART_DEFAULT=y
+CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
+# copy .text and .rodata from flash into PSRAM at boot and run from there
+CONFIG_SPIRAM_XIP_FROM_PSRAM=y
+# zero-initialised data may live in PSRAM (variables listed as bss: in iram_functions.txt)
+CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y
+# bench board: IRAM text now covers OpenOCD's scratch area (0x3FC9C000), so with memory protection on
+# every JTAG halt faults and the next resume panics (findings doc, section 12)
+CONFIG_ESP_SYSTEM_MEMPROT=n
+
+# CAN: the IDF TWAI driver starts the FreeRTOS timer task (smallest stack); its interrupt wakes it after every
+# transmit burst, so keep it off the main loop's core
+CONFIG_FREERTOS_TIMER_TASK_STACK_DEPTH=1536
+CONFIG_FREERTOS_TIMER_TASK_AFFINITY_CPU1=y

@@ -1,0 +1,742 @@
+# generated from esp32s3-idf6-profile-psram.csv: densest functions with >= 2 core-0 samples, budget 96.0 KB
+Vector3<float>::length() const
+AC_AttitudeControl_Multi::get_rate_roll_pid()
+AP::sitl()
+multi_heap_get_info_tlsf
+float safe_asin<float>(float)
+AP::ahrs()
+NavEKF3_core::zeroStatesVarCov(unsigned char, unsigned char)
+atan2f
+sqrtf
+std::__atomic_base<unsigned long>::operator unsigned long() const
+AP_HAL::millis()
+AP::ins()
+AP_AHRS::update_secondary_backend_pointers()
+float wrap_PI<float>(float)
+tlsf_walk_pool
+wrap_2PI(float)
+AP_AHRS_Backend::get_EAS2TAS()
+void Functor<void>::method_wrapper<AP_InertialSensor_SITL, &AP_InertialSensor_SITL::timer_update>(void*)
+void Functor<void>::method_wrapper<Copter, &Copter::update_home_from_EKF>(void*)
+void Functor<void>::method_wrapper<Copter, &Copter::rc_loop>(void*)
+WithSemaphore::~WithSemaphore()
+Vector3<float>::operator*(float) const
+ESP32::Semaphore::take_blocking()
+AP_HAL::micros64()
+fmodf
+Mode::output_to_motors()
+AP_InertialSensor_SITL::timer_update()
+Vector3<float>::operator-=(Vector3<float> const&)
+AP_AHRS::_get_secondary_EKF_type(AP_AHRS::EKFType&) const
+__kernel_cosf
+Vector3<float>::is_nan() const
+Location::change_alt_frame(Location::AltFrame)
+Location::zero()
+Mode::throttle_hover() const
+cosf
+Copter::get_throttle_mid()
+QuaternionT<float>::rotation_matrix(Matrix3<float>&) const
+Vector3<float>::operator%(Vector3<float> const&) const
+asinf
+Vector3<float>::operator+(Vector3<float> const&) const
+Vector3<float>::operator-(Vector3<float> const&) const
+usb_serial_jtag_read_bytes
+__fpclassifyf
+QuaternionT<float>::normalize()
+NavEKF3_core::use_compass() const
+AP::PerfInfo::update_task_info(unsigned char, unsigned short, bool)
+Vector3<float>::operator*(Vector3<float> const&) const
+Copter::should_log(unsigned long)
+QuaternionT<float>::get_euler_pitch() const
+fmaxf
+AP_MotorsMulticopter::output()
+WithSemaphore::WithSemaphore(AP_HAL::Semaphore&, unsigned long)
+ByteBuffer::peekiovec(ByteBuffer::IoVec*, unsigned long)
+AP_NavEKF_Source::useVelXYSource(AP_NavEKF_Source::SourceXY, unsigned char) const
+AP_Baro::get_temperature_by_altitude_layer(float, signed char)
+ByteBuffer::space() const
+__ieee754_atan2f
+find_atmosphere_layer_by_altitude(float)
+NavEKF3_core::correctDeltaAngle(Vector3<float>&, float, unsigned char)
+QuaternionT<float>::get_euler_roll() const
+AC_AttitudeControl::lean_angle_max_rad() const
+NavEKF3_core::UpdateFilter(bool)
+QuaternionT<float>::from_axis_angle(Vector3<float>)
+AP_AHRS::update_notify_from_filter_status(nav_filter_status const&)
+NavEKF3::using_gps() const
+AP_GPS::get_antenna_offset(unsigned char) const
+AP_Scheduler::run(unsigned long)
+get_random16()
+Copter::run_rate_controller_main()
+AP_AHRS_Backend::fill_airspeed_estimate(AP_AHRS_Backend::Estimates&)
+Location::offset_latlng(long&, long&, float, float)
+AP_InertialSensor_Backend::should_log_imu_raw() const
+Copter::Log_Video_Stabilisation()
+AP_AHRS::estimates_for_type(AP_AHRS::EKFType)
+Vector3<float>::operator*=(float)
+NavEKF3_core::runYawEstimatorPrediction()
+SRV_Channels::push()
+QuaternionT<float>::to_euler(float&, float&, float&) const
+AP_Logger::WriteStreaming(char const*, char const*, char const*, ...)
+NavEKF3_core::controlFilterModes()
+Matrix3<float>::operator*(Matrix3<float> const&) const
+esp_task_wdt_impl_timer_feed
+AP_Baro::healthy(unsigned char) const
+NavEKF3_core::ConstrainStates()
+atanf
+sinf
+QuaternionT<float>::length() const
+EKFGSF_yaw::update(Vector3<float> const&, Vector3<float> const&, float, float, bool, float)
+Vector3<float>::operator+=(Vector3<float> const&)
+xRingbufferReceiveUpTo
+AP_HAL::millis64()
+Vector2<float>::normalize()
+AP_BattMonitor::voltage_resting_estimate(unsigned char) const
+float constrain_value_line<float>(float, float, float, unsigned long)
+Location::longitude_scale(long)
+__kernel_sinf
+AC_AttitudeControl::reset_yaw_target_and_rate(bool)
+ekf_imu_buffer::get_oldest_element(void*)
+RC_Channels_Copter::has_valid_input() const
+AP_AHRS::get_air_density_ratio() const
+AP_NavEKF_Source::getPosZSource(unsigned char) const
+Location::get_distance_NE_postype(Location const&) const
+ByteBuffer::advance(unsigned long)
+NavEKF3::configuredToUseGPSForPosXY() const
+AP_GPS::is_rtk_base(unsigned char) const
+AP_AHRS::get_gyro_latest() const
+EKFGSF_yaw::predictAHRS(unsigned char)
+AP_Vehicle::loop()
+AP_AHRS::_get_location(Location&) const
+AP_AHRS::update(bool)
+__ieee754_asinf
+AP_DAL::ekf_low_time_remaining(AP_DAL::EKFType, unsigned char)
+NavEKF3_core::checkGyroCalStatus()
+NavEKF3_core::update_baro_selection()
+AP_AHRS_DCM::get_location(Location&) const
+NavEKF3_core::FinishFusion(float, bool)
+AP_AHRS::update_configured_ekf_type()
+AC_AttitudeControl::reset_rate_controller_I_terms()
+ModeStabilize::run()
+QuaternionT<float>::from_axis_angle(Vector3<float> const&, float)
+NavEKF3_core::SelectTasFusion()
+Vector3<float>::operator/(float) const
+LowPassFilter<float>::apply(float const&, float const&)
+AP_AHRS_View::update()
+multi_heap_get_info_impl
+AP_AHRS::try_set_common_origin(AP_AHRS_Backend const&, AP_AHRS_Backend::Estimates const&)
+AP_GPS::first_unconfigured_gps(unsigned char&) const
+AP_Baro_SITL::_timer()
+AP_Baro::get_air_density_for_alt_amsl(float)
+AP_AHRS_DCM::matrix_update()
+AC_AttitudeControl_Multi::set_throttle_out(float, bool, float)
+DigitalLPF<Vector3<float> >::_apply(Vector3<float> const&, float const&)
+NavEKF3_core::calcTiltErrorVariance()
+EKFGSF_yaw::updateRotMat(Matrix3<float> const&, Vector3<float> const&) const
+SITL::MultiCopter::update(sitl_input const&)
+Copter::update_flight_mode()
+NavEKF3_core::ConstrainVariances()
+Copter::update_rangefinder_terrain_offset()
+AP_AHRS::_getCorrectedDeltaVelocityNED(Vector3<float>&, float&) const
+NavEKF3_core::using_noncompass_for_yaw() const
+RC_Channel::get_control_mid() const
+QuaternionT<float>::operator*=(QuaternionT<float> const&)
+Matrix3<float>::from_euler312(float, float, float)
+AP_AHRS::update_cd_values()
+Vector3<float>::is_zero() const
+AC_AttitudeControl_Multi::get_throttle_pd_boost() const
+QuaternionT<float>::get_euler_yaw() const
+NavEKF3_core::UpdateStrapdownEquationsNED()
+AP_FETtecOneWire::init_uart()
+NavEKF3_core::getTerrainAltVariance(float&) const
+AP_Baro_SITL::wind_pressure_correction(unsigned char)
+SITL::MultiCopter::calculate_forces(sitl_input const&, Vector3<float>&, Vector3<float>&)
+NavEKF3_core::buildTbnZeroYaw(NavEKF3_core::rotationOrder, Matrix3<float>&, float*) const
+__ieee754_powf
+ByteBuffer::readptr(unsigned long&)
+__ieee754_fmodf
+AP_Baro_SITL::temperature_adjustment(float&, float&)
+AP_HAL::SIMState::set_height_agl()
+NavEKF3_core::getFilterFaults(unsigned short&) const
+NavEKF3_core::readyToUseGPS() const
+esp_task_wdt_reset
+calc_lowpass_alpha_dt(float, float)
+Location::diff_longitude(long, long)
+usb_serial_jtag_write_bytes
+NavEKF3_core::updateTimingStatistics()
+AP_DAL_GPS::start_frame()
+AP_Logger::WriteV(char const*, char const*, char const*, char const*, char const*, __va_list_tag, bool, bool)
+AP_HAL::SIMState::update()
+AP_AHRS::update_state()
+AP_MotorsMulticopter::output_rpyt()
+AP_Scheduler::get_loop_period_s()
+AP_AHRS_DCM::get_results(AP_AHRS_Backend::Estimates&)
+NavEKF3_core::updateFilterStatus()
+heap_caps_get_info
+AP_Logger::msg_fmt_for_name(char const*, char const*, char const*, char const*, char const*, bool, bool)
+NavEKF3_core::CovariancePrediction(Vector3<float>*)
+Location::get_alt_cm(Location::AltFrame, long&) const
+AP_SerialManager::protocol_match(AP_SerialManager::SerialProtocol, AP_SerialManager::SerialProtocol) const
+Matrix3<float>::from_euler(float, float, float)
+Mode::get_pilot_desired_lean_angles_rad(float&, float&, float, float) const
+NavEKF3_core::readyToUseBodyOdm() const
+Matrix3<float>::operator*(Vector3<float> const&) const
+Matrix3<float>::mul_transpose(Vector3<float> const&) const
+Thrust_Linearization::get_compensation_gain() const
+AP_AHRS_DCM::update()
+Thrust_Linearization::update_lift_max_from_batt_voltage()
+AP_MotorsMulticopter::output_boost_throttle()
+AP_AHRS::calc_trig(Matrix3<float> const&, float&, float&, float&, float&, float&, float&) const
+AP_HAL::SIMState::fdm_input_local()
+NavEKF3_core::fuseEulerYaw(NavEKF3_core::yawFusionMethod)
+NavEKF3_core::readIMUData(bool)
+NavEKF3_core::healthy() const
+SITL::MultiCopter::update_battery()
+SITL::Aircraft::update_eas_airspeed()
+Matrix3<float>::normalize()
+__ieee754_expf
+AP_NavEKF_Source::usingGPS(unsigned char) const
+AP_DAL_InertialSensor::start_frame()
+NavEKF3_core::learnInactiveBiases()
+__ieee754_rem_pio2f
+AC_AttitudeControl::thrust_vector_rotation_angles(QuaternionT<float> const&, QuaternionT<float> const&, QuaternionT<float>&, Vector3<float>&, float&, float&) const
+AP_InertialSensor::calc_vibration_and_clipping(unsigned char, Vector3<float> const&, float)
+NavEKF3_core::calcOutputStates()
+Copter::read_inertia()
+sqrt_controller(float, float, float, float)
+AP_Baro::get_pressure_temperature_for_alt_amsl(float, float&, float&)
+AP_MotorsMulticopter::update_throttle_filter()
+NavEKF3_core::readGpsYawData()
+SITL::Motor::calc_thrust(float, float, float, float) const
+Mode::get_pilot_desired_throttle() const
+AC_AttitudeControl_Multi::record_rate_modifiers()
+NavEKF3_core::SelectBetaDragFusion()
+AP_AHRS_NavEKF3::get_results(AP_AHRS_Backend::Estimates&)
+AP_SBusOut::update()
+NavEKF3_core::updateMovementCheck()
+Copter::update_land_and_crash_detectors()
+AC_AttitudeControl::input_euler_angle_roll_pitch_euler_rate_yaw_rad(float, float, float)
+SITL::Motor::setup_params(unsigned short, unsigned short, float, float, float, float, float, float, float, float, float, Vector3<float>, Vector3<float>, float, float, float)
+NavEKF3_core::detectFlight()
+AC_AttitudeControl::euler_derivative_to_body(QuaternionT<float> const&, Vector3<float> const&, Vector3<float>&)
+AC_AttitudeControl::update_ang_vel_target_from_att_error(Vector3<float> const&)
+AP_HAL::SIMState::_simulator_servos(sitl_input&)
+AP_AHRS::update_trim_rotation_matrices()
+AP_HAL::SIMState::update_simulated_wind(sitl_input&)
+shape_angle_vel_accel(float, float, float, float, float, float&, float, float, float, float, float, bool)
+AC_PID::update_all(float, float, float, bool, float, float)
+AP_Scheduler::loop()
+QuaternionT<float>::operator/(QuaternionT<float> const&) const
+AP_DAL::start_frame(AP_DAL::FrameType)
+NavEKF3_core::SelectMagFusion()
+AP_AHRS::update_reset_counters()
+AP_AHRS_NavEKF3::update()
+AP_GPS::get_lag(unsigned char, float&) const
+_ZNK18AC_AttitudeControl22attitude_command_modelEffRfS0_ffff$part$0
+NavEKF3::UpdateFilter()
+LowPassFilter2p<Vector3<float> >::apply(Vector3<float> const&)
+AP_AHRS_Backend::Estimates::Estimates()
+powf
+__kernel_tanf
+AC_AttitudeControl_Multi::rate_controller_run_dt(Vector3<float> const&, float, Vector3<float> const&)
+Copter::failsafe_check()
+AP_MotorsMatrix::output_armed_stabilizing()
+AP_AHRS_SIM::get_results(AP_AHRS_Backend::Estimates&)
+ESP32::Scheduler::print_main_loop_rate()
+prvReceiveGeneric
+shape_pos_vel_accel(double, float, float, double, float, float&, float, float, float, float, float, float, bool)
+AP_InertialSensor_SITL::gyro_drift() const
+AP::dal()
+NavEKF3_core::getLLH(Location&) const
+SITL::Aircraft::update_home()
+Location::get_distance_NED_postype(Location const&) const
+AP_InertialSensor::get_delta_velocity(unsigned char, Vector3<float>&, float&) const
+SlewLimiter::modifier(float, float)
+NavEKF3_core::SampleDragData(NavEKF3_core::imu_elements const&)
+NavEKF3_core::SelectBodyOdomFusion()
+AP_DAL_InertialSensor::update_filtered(unsigned char)
+NavEKF3_core::getPosNE(Vector2<double>&) const
+NavEKF3_core::selectHeightForFusion()
+AP_MotorsMatrix::check_for_failed_motor(float)
+AP_InertialSensor::get_delta_angle(unsigned char, Vector3<float>&, float&) const
+inv_sqrt_controller(float, float, float)
+SITL::Frame::update_parameters()
+AC_AttitudeControl::ang_vel_limit(Vector3<float>&, float, float, float) const
+SITL::Frame::calculate_forces(SITL::Aircraft const&, sitl_input const&, Vector3<float>&, Vector3<float>&, float*)
+AP_DAL_Compass::start_frame()
+NavEKF3_core::SelectVelPosFusion()
+SRV_Channels::calc_pwm()
+AC_PosControl::update_estimates(bool)
+AP_InertialSensor_SITL::generate_accel()
+NavEKF3_core::readAirSpdData()
+AC_AttitudeControl::thrust_heading_rotation_angles(QuaternionT<float>&, QuaternionT<float> const&, Vector3<float>&, float&, float&) const
+SITL::Aircraft::fill_fdm(SITL::sitl_fdm&)
+NavEKF3_core::realignYawGPS(bool)
+AC_AttitudeControl::body_to_euler_derivative(QuaternionT<float> const&, Vector3<float> const&, Vector3<float>&)
+AC_AttitudeControl_Multi::update_throttle_rpy_mix(float)
+NavEKF3_core::setWindMagStateLearningMode()
+SITL::Aircraft::update_external_payload(sitl_input const&)
+SRV_Channel::output_ch()
+AC_AttitudeControl::landed_gain_reduction(bool)
+AC_AttitudeControl::attitude_controller_run_quat()
+SITL::Motor::calculate_forces(sitl_input const&, unsigned char, Vector3<float>&, Vector3<float>&, Vector3<float> const&, Vector3<float> const&, float, float, bool)
+AP_AHRS_DCM::drift_correction_yaw()
+Copter::update_land_detector()
+__ieee754_fmod
+SITL::Aircraft::update_wind(sitl_input const&)
+Copter::thrust_loss_check()
+AP_Declination::get_mag_field_ef(float, float, float&, float&, float&)
+SITL::Aircraft::update_dynamics(Vector3<float> const&)
+AP_InertialSensor_SITL::generate_gyro()
+# generated from profile-fast-fly.csv: densest functions with >= 2 core-0 samples, budget 40.0 KB
+void Functor<void>::method_wrapper<Copter, &Copter::loop_rate_logging>(void*)
+AP::baro()
+AP::gps()
+AP::logger()
+void Functor<void>::method_wrapper<AP_ServoRelayEvents, &AP_ServoRelayEvents::update_events>(void*)
+void Functor<void>::method_wrapper<Copter, &Copter::run_rate_controller_main>(void*)
+AP_MotorsMatrix::thrust_compensation()
+SRV_Channels::output_ch_all()
+NavEKF3_core::using_gps() const
+AP_HAL::UARTDriver::write(unsigned char const*, unsigned int)
+QuaternionT<float>::from_euler(Vector3<float> const&)
+AP_MotorsMulticopter::get_throttle_hover() const
+rand_float()
+AP_NavEKF_Source::getActiveSourceSet(unsigned char) const
+NavEKF3_core::getAccelBias(Vector3<float>&) const
+Vector3<float>::operator/=(float)
+AC_AttitudeControl_Multi::is_throttle_mix_min() const
+AP_HAL::UARTDriver::available()
+SRV_Channels::set_output_pwm(SRV_Channel::Function, unsigned short)
+NavEKF3_core::update_sensor_selection()
+NavEKF3_core::getHAGL(float&) const
+Copter::rc_loop()
+AC_AttitudeControl::publish_ang_vel_body_rads(Vector3<float> const&)
+AP_NavEKF_Source::getYawSource(unsigned char) const
+AP_Logger::should_log(unsigned long) const
+NavEKF3::getPrimaryCoreIMUIndex() const
+AP_InertialSensor_SITL::update()
+NavEKF3::updateCoreErrorScores()
+AP_AHRS::get_velocity_D(float&, bool) const
+SRV_Channel::calc_pwm(float)
+AP_AHRS::get_origin(Location&) const
+AP_InertialSensor::get_gyro_bias_limit_rads(unsigned char) const
+fminf
+AP_InertialSensor::get_gyro_bias_init_dps(unsigned char) const
+NavEKF3::getWind(Vector3<float>&) const
+Copter::motors_output(bool)
+Matrix3<float>::to_euler(float*, float*, float*) const
+AP::PerfInfo::TaskInfo::update(unsigned short, bool)
+float safe_sqrt<float>(float)
+NavEKF3_core::getPosD(double&) const
+ESP32::UARTDriver::_available()
+ByteBuffer::reserve(ByteBuffer::IoVec*, unsigned long)
+Vector3<float>::operator-() const
+LowPassFilter<Vector3<float> >::apply(Vector3<float> const&, float const&)
+NavEKF3_core::correctDeltaVelocity(Vector3<float>&, float, unsigned char)
+QuaternionT<float>::rotate(Vector3<float> const&)
+AC_AttitudeControl::rate_controller_target_reset()
+AP_SurfaceDistance::data_stale()
+AC_AttitudeControl::get_slew_yaw_max_rads() const
+NavEKF3::getGyroBias(signed char, Vector3<float>&) const
+NavEKF3_core::readBaroData()
+QuaternionT<float>::is_zero() const
+NavEKF3_core::updateStateIndexLim()
+Vector2<float>::is_inf() const
+GCS_MAVLINK::packet_overhead_chan(mavlink_channel_t)
+AP_AHRS::fallback_synthetic_airspeed_EAS(AP_AHRS_Backend::Estimates&)
+AC_AttitudeControl::update_attitude_target()
+AC_AttitudeControl_Multi::rate_controller_run()
+esp_vApplicationIdleHook
+AP_AHRS_DCM::check_matrix()
+AP_AHRS_Backend::fill_airspeed_EAS_estimate(AP_AHRS_Backend::Estimates&)
+AC_PID_Basic::update_i(float, bool, bool)
+SRV_Channels::function_assigned(SRV_Channel::Function)
+comm_get_txspace(mavlink_channel_t)
+AP_Motors::rc_write(unsigned char, unsigned short)
+AP_AHRS_SIM::get_location(Location&) const
+AP_InertialSensor::set_accel_peak_hold(unsigned char, Vector3<float> const&)
+AC_AttitudeControl_Multi::rate_controller_target_reset()
+NavEKF3::getPosDownResetCount()
+AC_PosControl::get_lean_angle_max_rad() const
+Copter::check_ekf_reset()
+SITL::Frame::get_current_amp()
+EKFGSF_yaw::predict(unsigned char)
+Vector3<float>::is_inf() const
+NavEKF3_core::getGyroBias(Vector3<float>&) const
+ModeGuided::pos_control_run()
+Copter::yaw_imbalance_check()
+QuaternionT<float>::to_axis_angle(Vector3<float>&) const
+AP_MotorsMatrix::output_to_motors()
+EKFGSF_yaw::forceSymmetry(unsigned char)
+AP_MotorsMulticopter::output_to_pwm(float)
+SITL::Battery::maybe_reset(float, float, float)
+Thrust_Linearization::thrust_to_actuator(float) const
+ByteBuffer::write(unsigned char const*, unsigned long)
+DerivativeFilter<float, (unsigned char)7>::slope()
+SITL::Aircraft::hagl() const
+AP_SerialManager::find_protocol_instance(AP_SerialManager::SerialProtocol, unsigned char) const
+Thrust_Linearization::apply_thrust_curve_and_volt_scaling(float) const
+SITL::Motor::pwm_to_command(float) const
+Vector3<double>::operator+(Vector3<double> const&) const
+Matrix3<float>::rotate(Vector3<float> const&)
+Location::get_distance_NED_double(Location const&) const
+AC_AttitudeControl::attitude_from_thrust_vector(Vector3<float>, float) const
+QuaternionT<float>::from_euler(float, float, float)
+RC_Channels::read_input()
+AP_DAL::WriteLogMessage(LogMessages, void*, void const*, unsigned char)
+NavEKF3::updateCoreRelativeErrors()
+Copter::update_ekf_terrain_height_stable()
+SITL::Aircraft::add_external_forces(Vector3<float>&)
+AC_AttitudeControl::input_thrust_vector_heading_rad(Vector3<float> const&, float, float)
+SITL::Aircraft::update_position()
+AC_PosControl::update_terrain()
+AP_Vehicle::update_dynamic_notch_at_specified_rate()
+AP_InertialSensor_Backend::apply_gyro_filters(unsigned char, Vector3<float> const&)
+AC_AttitudeControl_Multi::get_throttle_avg_max(float)
+Copter::loop_rate_logging()
+SITL::Aircraft::sync_frame_time()
+Copter::read_radio()
+NavEKF3::coreBetterScore(unsigned char, unsigned char) const
+ekf_ring_buffer::recall(void*, unsigned long)
+QuaternionT<float>::operator*(QuaternionT<float> const&) const
+SITL::Aircraft::Clamp::clamped(SITL::Aircraft&, sitl_input const&)
+NavEKF3_core::checkAttitudeAlignmentStatus()
+AP::PerfInfo::check_loop_time(unsigned long)
+NavEKF3_core::getVariances(float&, float&, float&, Vector3<float>&, float&, Vector2<float>&) const
+AC_PosControl::D_update_controller()
+QuaternionT<float>::from_rotation_matrix(Matrix3<float> const&)
+floorf
+Mode::AutoYaw::update_weathervane(float)
+update_pos_vel_accel_xy(Vector2<double>&, Vector2<float>&, Vector2<float> const&, float, Vector2<float> const&, Vector2<float> const&, Vector2<float> const&)
+AP_Proximity_Boundary_3D::check_face_timeout()
+AP_AHRS_DCM::normalize()
+AC_P_1D::update_all(double&, double)
+AC_PosControl::NE_update_offsets()
+AP_GPS::gps_yaw_deg(unsigned char, float&, float&, unsigned long&) const
+Copter::crash_check()
+AP_DAL_Baro::start_frame()
+AP_GroundEffect::update(bool, bool, bool)
+__ieee754_acosf
+AC_P_2D::update_all(Vector2<double>&, Vector2<double> const&)
+ModeGuided::run()
+AC_PID_Basic::update_all(float, float, float, bool, bool)
+SITL::Aircraft::smooth_sensors()
+AC_AttitudeControl_Multi::get_throttle_boosted(float)
+AC_PosControl::terrain_scaler_D_m(float, float) const
+kinematic_limit(float, float, float, float, float)
+Compass::consistent() const
+GCS::update_send()
+SITL::Aircraft::rangefinder_range() const
+SITL::Aircraft::update_mag_field_bf()
+Copter::update_ground_effect_detector()
+AP_MotorsMulticopter::set_actuator_with_slew(float&, float)
+shape_pos_vel_accel_xy(Vector2<double> const&, Vector2<float> const&, Vector2<float> const&, Vector2<double> const&, Vector2<float> const&, Vector2<float>&, float, float, float, float, bool)
+AC_PID_2D::update_all(Vector2<float> const&, Vector2<float> const&, float, Vector2<float> const&)
+Copter::update_throttle_mix()
+NavEKF3_core::runYawEstimatorCorrection()
+MissionItemProtocol::update()
+AP_FETtecOneWire::init()
+AC_PosControl::calculate_yaw_and_rate_yaw()
+Copter::check_vibration()
+limit_accel_xy(Vector2<float> const&, Vector2<float>&, float)
+AP_GPS_SITL::read()
+AP_MotorsMulticopter::get_current_limit_max_throttle()
+NavEKF3_core::readGpsData()
+AP_GPS::update_instance(unsigned char)
+NavEKF3_core::calcGpsGoodForFlight()
+NavEKF3_core::setAidingMode()
+Copter::ekf_check()
+Vector3<float>::rotate(Rotation)
+print_vprintf(AP_HAL::BetterStream*, char const*, __va_list_tag)
+AC_PosControl::NE_update_controller()
+GCS_MAVLINK::update_send()
+AP_AHRS_DCM::drift_correction(float)
+AP_AHRS_DCM::groundspeed_vector()
+_ZN11GCS_MAVLINK14update_receiveEm$part$0
+AC_PosControl::input_pos_NED_m(Vector3<double> const&, float, float)
+AP_MotorsMulticopter::output_logic()
+NavEKF3_core::readRangeFinder()
+AP_Baro::update()
+NavEKF3_core::calcGpsGoodToAlign()
+GCS_MAVLINK::try_send_message(ap_message)
+
+# Plane: densest functions from a 300 Hz loiter profile not already listed above (simulator code
+# excluded), 16 KB budget
+systimer_hal_get_counter_value
+AP_HAL::micros()
+esp_timer_impl_get_time
+xTaskGetSchedulerState
+esp_cpu_compare_and_set
+xTaskGetCurrentTaskHandle
+vPortExitCritical
+systimer_ticks_to_us
+put16(unsigned char*, short, bool)
+pvTaskIncrementMutexHeldCount
+xPortEnterCriticalTimeout
+AP_InertialSensor::BatchSampler::doing_post_filter_logging() const
+AP_InertialSensor_TCal::correct_gyro(float, float, Vector3<float>&) const
+xQueueTakeMutexRecursive
+xQueueGiveMutexRecursive
+crc8_dvb(unsigned char, unsigned char, unsigned char)
+AP::compass()
+Empty::OpticalFlow::push_gyro(float, float, float)
+Location::Location(long, long, long, Location::AltFrame)
+Location::limit_lattitude(long)
+AP_RollController::get_measured_angle_deg() const
+void Functor<void>::method_wrapper<Plane, &Plane::update_control_mode>(void*)
+void Functor<void>::method_wrapper<Plane, &Plane::stabilize>(void*)
+AP_PitchController::get_measured_angle_deg() const
+AP_InertialSensor_TCal::correct_accel(float, float, Vector3<float>&) const
+AC_PID::get_dff_component() const
+AC_PID::get_i() const
+AP::internalerror()
+AC_PID::get_filt_D_alpha(float) const
+xQueueGenericSend
+xQueueSemaphoreTake
+AP_InertialSensor_Backend::_rotate_and_correct_gyro(unsigned char, Vector3<float>&)
+xTaskPriorityDisinherit
+AP_Arming::is_armed() const
+AP::airspeed()
+AP::arming()
+prvCopyDataToQueue
+AP_InertialSensor_Invensensev3::accumulate_samples(FIFOData const*, unsigned char)
+wrap_360(float)
+finite
+AP_GPS::status() const
+RC_Channels_Plane::has_valid_input() const
+NavEKF3::getEkfControlLimits(float&, float&) const
+AP_PitchController::is_inverted() const
+SRV_Channel::pwm_from_scaled_value(float) const
+NavEKF3::getLLH(Location&) const
+xPortInIsrContext
+ByteBuffer::commit(unsigned long)
+ESP32::Scheduler::in_main_thread() const
+AP_FW_Controller::should_apply_input_shaping() const
+AP_InertialSensor_Backend::save_gyro_window(unsigned char, Vector3<float> const&, unsigned char)
+AP_InertialSensor_Backend::_notify_new_gyro_raw_sample(unsigned char, Vector3<float> const&, unsigned long long)
+NavEKF3_core::getQuaternion(QuaternionT<float>&) const
+AP_InertialSensor::BatchSampler::sample(unsigned char, AP_InertialSensor::IMU_SENSOR_TYPE, unsigned long long, Vector3<float> const&)
+Compass::healthy(unsigned char) const
+ESP32::DeviceBus::adjust_timer(void*, unsigned long)
+AP_Arming_Plane::update_soft_armed()
+ModeLoiter::update()
+void Functor<void>::method_wrapper<Plane, &Plane::ahrs_update>(void*)
+void Functor<void>::method_wrapper<AP_GyroFFT, &AP_GyroFFT::sample_gyros>(void*)
+void Functor<void>::method_wrapper<Plane, &Plane::set_servos>(void*)
+ESP32::RCOutput::write(unsigned char, unsigned short)
+AP_BattMonitor::overpower_detected() const
+Vector3<float>::operator==(Vector3<float> const&) const
+expf
+AP_Airspeed::enabled(unsigned char) const
+long constrain_value<long>(long, long, long)
+AP_InertialSensor_Backend::_notify_new_accel_raw_sample(unsigned char, Vector3<float> const&, unsigned long long, bool)
+NavEKF3_core::setYawSource()
+AP_AHRS::_get_origin(AP_AHRS::EKFType, Location&) const
+AP_AHRS_SIM::synthetic_airspeed_EAS(AP_AHRS_Backend::Estimates const&, float&, AP_AHRS_Backend::AirspeedEstimateType&)
+AP_AHRS::airspeed_EAS(float&) const
+Vector2<float>::operator-(Vector2<float> const&) const
+AP_Landing::is_throttle_suppressed() const
+Plane::ahrs_update()
+NavEKF3::getPosNE(Vector2<double>&) const
+AP_AHRS_Backend::airspeed_EAS(bool, float&) const
+AP_AHRS::update_trig()
+NavEKF3_core::useAirspeed() const
+AP_InertialSensor_Backend::_rotate_and_correct_accel(unsigned char, Vector3<float>&)
+AP_PitchController::is_underspeed() const
+AP_L1_Control::nav_roll_cd() const
+AP_Airspeed::healthy(unsigned char) const
+AP_InertialSensor_Backend::_update_sensor_rate(unsigned short&, unsigned long&, float&) const
+AP_InertialSensor::get_singleton()
+std::enable_if<std::is_floating_point<std::common_type<float, float>::type>::value, bool>::type is_equal<float, float>(float, float)
+AP_TECS::set_throttle_min(float, bool)
+NavEKF3_core::getVelNED(Vector3<float>&) const
+NavEKF3_core::getPosDownDerivative() const
+Mode::run()
+AC_PID::reset_I()
+AP_Scheduler::tick()
+AP_InertialSensor_TCal::correct_sensor(float, float, AP_ParamV<Vector3<float>, (ap_var_type)5> const*, Vector3<float>&) const
+NavEKF3_core::readDeltaVelocity(unsigned char, Vector3<float>&, float&)
+AP_Logger::logging_started() const
+Plane::should_log(unsigned long)
+AP::can()
+ParametersG2::FWD_BATT_CMP::apply_throttle(float) const
+AP_Param::get_base(AP_Param::Info const&, int&)
+Plane::update_GPS_50Hz()
+AP_GPS_UBLOX::get_lag(float&) const
+Plane::rc_failsafe_active() const
+Compass::is_calibrating() const
+NavEKF3_core::getOriginLLH(Location&) const
+AP_InertialSensor::Write_IMU() const
+Plane::set_throttle()
+Plane::update_speed_height()
+LowPassFilter2p<float>::apply(float const&)
+RC_Channels_Plane::channel(unsigned char)
+AP_FW_Controller::rate_limit_degs(float) const
+NavEKF3::getYawResetCount()
+AP_Logger_MAVLink::bufferspace_available()
+SRV_Channel::pwm_from_range(float) const
+SRV_Channels::channel_function(unsigned char)
+AP_DroneCAN::SRV_push_servos()
+crc8_dvb_s2_update(unsigned char, void const*, unsigned long)
+Plane::apply_throttle_limits(float)
+AP_InertialSensor::BatchSampler::should_log(unsigned char, AP_InertialSensor::IMU_SENSOR_TYPE)
+AP_HAL::UARTDriver::read_locked(unsigned char*, unsigned int, unsigned long)
+NavEKF3::using_extnav_for_yaw() const
+ByteBuffer::read(unsigned char*, unsigned long)
+AP_Landing::is_on_final() const
+AP_AHRS_DCM::synthetic_airspeed_EAS(AP_AHRS_Backend::Estimates const&, float&, AP_AHRS_Backend::AirspeedEstimateType&)
+AP_Logger::allow_start_ekf() const
+AP_GyroFFT::sample_gyros()
+AP_InertialSensor_Backend::update_primary()
+Plane::stabilize_yaw()
+SRV_Channels::set_slew_rate(SRV_Channel::Function, float, unsigned short, float)
+NavEKF3::getHAGL(float&) const
+AP_AHRS_DCM::have_gps() const
+Plane::stabilize_pitch_get_pitch_out()
+Vector3<double>::operator/(double) const
+NavEKF3_core::FuseAirspeed()
+AP_InertialSensor::use_accel(unsigned char) const
+ModeAutoLand::check_takeoff_direction()
+AP_SerialManager::find_serial(AP_SerialManager::SerialProtocol, unsigned char) const
+AP_GPS_UBLOX::is_configured() const
+AP_InertialSensor::Write_IMU_instance(unsigned long long, unsigned char) const
+Plane::flaperon_update()
+AP_AHRS::_configured_ekf_type() const
+Plane::servos_output()
+AP_AHRS_DCM::get_origin(Location&) const
+Matrix3<float>::transposed() const
+AP_GPS::yaw_source_instance(unsigned char) const
+ESP32::DeviceBus::bus_thread(void*)
+mcpwm_comparator_set_compare_value
+AP_DroneCAN::get_dronecan(unsigned char)
+__ieee754_sqrt
+Plane::set_servos()
+Plane::calc_nav_yaw_coordinated()
+AP_InertialSensor_Invensensev3::read_fifo()
+AP_InertialSensor_Invensensev3::gyro_bias_limit_rads() const
+AP_FW_Controller::run_angle_control(long, float, bool, bool)
+RC_Channel::pwm_to_range_dz(unsigned short) const
+AP_RollController::run_axis_rate_control(float, float, bool, bool)
+NavEKF3::getVariances(float&, float&, float&, Vector3<float>&, float&, Vector2<float>&) const
+AP_InertialSensor_Backend::log_gyro_raw(unsigned char, unsigned long long, Vector3<float> const&, Vector3<float> const&)
+xthal_restore_extra_nw
+pow
+SysTickIsrHandler
+AP_AHRS::update_AOA_SSA()
+ESP32::RCOutput::push()
+Compass::_get_state_id(typesafe_index<unsigned char, TAG_Priority>) const
+heap_caps_get_free_size
+Plane::calc_nav_roll()
+double wrap_180<double>(double)
+
+# zero-initialised data moved to PSRAM to make room (unused SIM frames, storage buffer, SIM SMBus battery)
+bss:octa_quad_*
+bss:deca_*
+bss:dodeca_*
+bss:hexadeca_*
+bss:dotriaconta_*
+bss:smbus_generic
+bss:storageDriver
+# round 3: densest PSRAM code in the realistic flight profile (logging, GCS, PID filters)
+AP::wheelencoder()
+AC_PID::get_filt_T_alpha(float) const
+void Functor<void>::method_wrapper<AP_Baro_SITL, &AP_Baro_SITL::_timer>(void*)
+void Functor<void>::method_wrapper<GCS, &GCS::update_receive>(void*)
+fabsf
+AP_GPS_Blended::get_lag(float&) const
+AC_PID_2D::get_filt_E_alpha(float) const
+ESP32::Semaphore::give()
+ModeGuided::allows_weathervaning() const
+void Functor<void>::method_wrapper<Copter, &Copter::update_precland>(void*)
+GCS_MAVLINK::update_receive(unsigned long)
+AC_PosControl::get_thrust_vector() const
+Vector2<float>::length() const
+Compass::get_num_enabled() const
+Location::offset(float, float)
+QuaternionT<float>::to_euler(Vector3<float>&) const
+Vector2<float>::length_squared() const
+float wrap_180<float>(float)
+finitef
+Location::is_zero() const
+accel_mss_to_angle_rad(float)
+AP_AHRS_View::get_gyro_latest() const
+Location::wrap_longitude(long long)
+NavEKF3_core::assume_zero_sideslip() const
+AP_AHRS_DCM::backup_attitude()
+AP_InertialSensor::_find_gyro_backend(unsigned char) const
+NavEKF3::getQuaternion(QuaternionT<float>&) const
+RC_Channels_Copter::channel(unsigned char)
+AP_InertialSensor_Backend::sensors_converging() const
+AP_AHRS::backend_for_type(AP_AHRS::EKFType)
+Vector2<float>::operator*(float) const
+tanf
+angle_rad_to_accel_mss(float)
+AP_AHRS::update_active_EKF_type()
+AP_Logger::handle_log_send()
+AP_InertialSensor_Backend::_publish_temperature(unsigned char, float)
+GCS_MAVLINK::do_try_send_message(ap_message)
+GCS::out_of_time() const
+AC_PosControl::NE_is_active() const
+Vector2<float>::operator+(Vector2<float> const&) const
+SRV_Channels::set_output_scaled(SRV_Channel::Function, float)
+AP_Scheduler::get_loop_period_us()
+SITL::Aircraft::on_ground() const
+SITL::Battery::consume_energy(float, unsigned long long)
+ESP32::RCInput::new_input()
+Vector2<float>::operator/(float) const
+acosf
+Vector2<float>::limit_length(float)
+AP_AHRS_Backend::get_unconstrained_airspeed_EAS(bool, float&) const
+SimRCOutput::read(unsigned short*, unsigned char)
+Vector2<double>::operator+=(Vector2<double> const&)
+update_pos_vel_accel(double&, float&, float, float, float, float, float)
+Matrix3<float>::is_nan()
+QuaternionT<float>::inverse() const
+esp_task_wdt_reset
+AP_Logger::periodic_tasks()
+AP_Logger::WriteBlock(void const*, unsigned short)
+AC_AttitudeControl::input_thrust_vector_heading(Vector3<float> const&, AC_AttitudeControl::HeadingCommand)
+Vector3<double>::operator-(Vector3<double> const&) const
+AP_Baro::get_EAS2TAS_for_alt_amsl(float)
+Copter::update_precland()
+Vector2<float>::is_zero() const
+AP_InertialSensor::use_gyro(unsigned char) const
+DerivativeFilter<float, (unsigned char)7>::update(float, unsigned long)
+esp_vApplicationIdleHook
+GCS::update_receive()
+AP_AHRS_DCM::renorm(Vector3<float> const&, Vector3<float>&)
+AP_AHRS_DCM::get_vert_pos_rate_D(float&) const
+Vector3<double>::length() const
+NavEKF3_core::recentYawFusion() const
+AP_Logger_Backend::StartNewLogOK() const
+fmod
+ByteBuffer::available() const
+GCS_MAVLINK_Copter::try_send_message(ap_message)
+AC_PosControl::D_update_offsets()
+NavEKF3_core::update_gps_selection()
+SITL::Aircraft::time_advance()
+shape_accel(float, float&, float, float)
+sqrt_controller_accel(float, float, float, float, float)
+update_vel_accel(float&, float, float, float, float)
+AC_PosControl::accel_NE_mss_to_lean_angles_rad(float, float, float&, float&) const
+AP_Logger_Backend::ShouldLog(bool)
+AP_Logger_Backend::WritePrioritisedBlock(void const*, unsigned short, bool, bool)
+AC_AttitudeControl_Multi::update_althold_lean_angle_max(float)
+AP_Logger::WriteReplayBlock(unsigned char, void const*, unsigned short)
+AP_Logger_Backend::Write(unsigned char, __va_list_tag, bool, bool)
+EKFGSF_yaw::gaussianDensity(unsigned char) const
+AC_PID_2D::update_i(float, Vector2<float> const&)
+limit_accel_corner_xy(Vector2<float> const&, Vector2<float>&, float)
+NavEKF3_core::errorScore() const
+AP_InertialSensor::Write_Vibration() const
+AP_Logger_MAVLink::stats_collect()
+AP_GPS::Write_GPS(unsigned char)
+AP_AHRS::Write_POS() const
+usb_serial_jtag_isr_handler_default
+Copter::parachute_check()
+EKFGSF_yaw::correct(unsigned char, Vector2<float> const&, float)
+AC_PosControl::Write_PSCx(LogMessages, float, float, float, float, float, float, float, float, float)
+EKFGSF_yaw::Log_Write(unsigned long long, LogMessages, LogMessages, unsigned char)
+AP_AHRS::_active_EKF_type() const
+SITL::Aircraft::get_local_updraft(Vector3<double> const&)
