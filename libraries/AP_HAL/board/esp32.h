@@ -20,9 +20,16 @@
 
 
 #define HAL_CPU_CLASS HAL_CPU_CLASS_150
-#define HAL_WITH_DRONECAN 0
-#define HAL_WITH_UAVCAN 0
-#define HAL_MAX_CAN_PROTOCOL_DRIVERS 0
+// CAN is off unless the hwdef has ESP32_CAN lines (which define HAL_NUM_CAN_IFACES)
+#ifndef HAL_NUM_CAN_IFACES
+#define HAL_NUM_CAN_IFACES 0
+#endif
+#ifndef HAL_WITH_DRONECAN
+#define HAL_WITH_DRONECAN (HAL_NUM_CAN_IFACES > 0)
+#endif
+#ifndef HAL_WITH_UAVCAN
+#define HAL_WITH_UAVCAN HAL_WITH_DRONECAN
+#endif
 #define HAL_HAVE_SAFETY_SWITCH 0
 #define HAL_HAVE_BOARD_VOLTAGE 0
 #define HAL_HAVE_SERVO_VOLTAGE 0
@@ -51,7 +58,6 @@
 #define HAL_WITH_EKF_DOUBLE HAL_HAVE_HARDWARE_DOUBLE
 #endif
 
-#define HAL_NUM_CAN_IFACES 0
 #define HAL_MEM_CLASS HAL_MEM_CLASS_192
 
 // disable uncommon stuff that we'd otherwise get 
@@ -66,7 +72,10 @@
 
 
 // whenver u get ... error: "xxxxxxx" is not defined, evaluates to 0 [-Werror=undef]  just define it below as 0
+#include "sdkconfig.h"
+#ifndef CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY
 #define CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY 0
+#endif
 #define XCHAL_ERRATUM_453 0
 //#define CONFIG_FREERTOS_CORETIMER_0 0
 #define CONFIG_FREERTOS_CHECK_STACKOVERFLOW_NONE 0
@@ -101,37 +110,80 @@
 #define NUM_SERVO_CHANNELS 16
 
 // disble temp cal of gyros by default
+#ifndef HAL_INS_TEMPERATURE_CAL_ENABLE
 #define HAL_INS_TEMPERATURE_CAL_ENABLE 0
+#endif
 
 //turn off a bunch of advanced plane scheduler table things. see Plane.cpp
+#ifndef AP_ADVANCEDFAILSAFE_ENABLED
 #define AP_ADVANCEDFAILSAFE_ENABLED 0
+#endif
+#ifndef AP_ICENGINE_ENABLED
 #define AP_ICENGINE_ENABLED 0
+#endif
+#ifndef AP_OPTICALFLOW_ENABLED
 #define AP_OPTICALFLOW_ENABLED 0
+#endif
+#ifndef AP_RPM_ENABLED
 #define AP_RPM_ENABLED 0
+#endif
+#ifndef AP_AIRSPEED_AUTOCAL_ENABLE
 #define AP_AIRSPEED_AUTOCAL_ENABLE 0
+#endif
+#ifndef HAL_MOUNT_ENABLED
 #define HAL_MOUNT_ENABLED 0
+#endif
+#ifndef AP_CAMERA_ENABLED
 #define AP_CAMERA_ENABLED 0
+#endif
+#ifndef HAL_SOARING_ENABLED
 #define HAL_SOARING_ENABLED 0
+#endif
+#ifndef AP_TERRAIN_AVAILABLE
 #define AP_TERRAIN_AVAILABLE 0
+#endif
+#ifndef HAL_ADSB_ENABLED
 #define HAL_ADSB_ENABLED 0
-#define HAL_BUTTON_ENABLED 0 
+#endif
+#ifndef HAL_BUTTON_ENABLED
+#define HAL_BUTTON_ENABLED 0
+#endif
+#ifndef AP_GRIPPER_ENABLED
 #define AP_GRIPPER_ENABLED 0
+#endif
+#ifndef AP_LANDINGGEAR_ENABLED
 #define AP_LANDINGGEAR_ENABLED 0
-
+#endif
 // disable avoid-fence-follow in copter, these all kinda need each other, so its all or none.
+#ifndef AP_AVOIDANCE_ENABLED
 #define AP_AVOIDANCE_ENABLED 0
+#endif
+#ifndef AP_FENCE_ENABLED
 #define AP_FENCE_ENABLED 0
+#endif
+#ifndef MODE_FOLLOW_ENABLED
 #define MODE_FOLLOW_ENABLED 0
+#endif
+#ifndef AP_OAPATHPLANNER_ENABLED
 #define AP_OAPATHPLANNER_ENABLED 0
-
-
+#endif
 // other big things..
+#ifndef HAL_QUADPLANE_ENABLED
 #define HAL_QUADPLANE_ENABLED 0
+#endif
+#ifndef HAL_GYROFFT_ENABLED
 #define HAL_GYROFFT_ENABLED 0
-
-// remove once ESP32 isn't so chronically slow
-#define AP_SCHEDULER_OVERTIME_MARGIN_US 50000UL
-
+#endif
 #ifndef AP_NOTIFY_BUZZER_ENABLED
 #define AP_NOTIFY_BUZZER_ENABLED 1
+#endif
+
+// DShot on the RMT peripheral (ESP32-S3 only): a board opts in from its hwdef, see docs/esp32s3-dshot.md.
+// Bidirectional DShot is the hwdef line "define HAL_WITH_BIDIR_DSHOT"
+#ifndef HAL_ESP32_DSHOT_ENABLED
+#define HAL_ESP32_DSHOT_ENABLED 0
+#endif
+// AP_BLHeli (SERVO_BLH_*) and ESC telemetry come with it
+#if HAL_ESP32_DSHOT_ENABLED && !defined(HAL_SUPPORT_RCOUT_SERIAL)
+#define HAL_SUPPORT_RCOUT_SERIAL 1
 #endif

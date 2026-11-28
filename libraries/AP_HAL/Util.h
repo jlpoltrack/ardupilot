@@ -167,6 +167,9 @@ public:
     // request information on memory allocation
     virtual void mem_info(ExpandingString &str) {}
 
+    // board-level pre-arm checks (e.g. memory headroom); fill buffer with the reason on failure
+    virtual bool arming_checks(size_t buflen, char *buffer) const { return true; }
+
     // load persistent parameters from bootloader sector
     virtual bool load_persistent_params(ExpandingString &str) const { return false; }
 

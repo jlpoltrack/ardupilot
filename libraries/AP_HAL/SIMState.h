@@ -72,6 +72,9 @@ public:
 #if AP_SIM_GPS_ENABLED
     void set_gps0(SITL::GPS *_gps) { gps[0] = _gps; }
 #endif
+#if AP_SIM_CRSF_ENABLED
+    void set_crsf(SITL::CRSF *_crsf) { crsf = _crsf; }
+#endif
 
     uint16_t pwm_output[32];  // was SITL_NUM_CHANNELS
 #endif  // CONFIG_HAL_BOARD != HAL_BOARD_SITL
