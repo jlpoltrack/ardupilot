@@ -1,0 +1,61 @@
+TasksV2
+AP_InertialSensor::update*       MIN=  37 MAX=  58 AVG=  40 OVR=  0 SLP=  0, TOT= 1.5%
+Copter::run_rate_controller_main MIN=  93 MAX= 112 AVG=  97 OVR=  0 SLP=  0, TOT= 3.5%
+Copter::motors_output_main*      MIN= 135 MAX= 146 AVG= 138 OVR=  0 SLP=  0, TOT= 5.0%
+Copter::read_AHRS*               MIN=1114 MAX=3887 AVG=1702 OVR=114 SLP=  0, TOT=61.7%
+Copter::read_inertia*            MIN=  42 MAX= 511 AVG=  70 OVR=  0 SLP=  0, TOT= 2.6%
+Copter::check_ekf_reset*         MIN=   4 MAX=   8 AVG=   4 OVR=  0 SLP=  0, TOT= 0.1%
+Copter::update_flight_mode*      MIN= 266 MAX= 328 AVG= 307 OVR=  0 SLP=  0, TOT=11.1%
+Copter::update_home_from_EKF*    MIN=   4 MAX=  13 AVG=   6 OVR=  0 SLP=  0, TOT= 0.2%
+Copter::update_land_and_crash_de MIN=  41 MAX=  55 AVG=  42 OVR=  0 SLP=  0, TOT= 1.5%
+Copter::update_rangefinder_terra MIN=  15 MAX=  32 AVG=  19 OVR=  0 SLP=  0, TOT= 0.7%
+Copter::Log_Video_Stabilisation* MIN=   6 MAX=  15 AVG=   7 OVR=  0 SLP=  0, TOT= 0.2%
+Copter::rc_loop                  MIN=  22 MAX=  34 AVG=  24 OVR=  0 SLP=  0, TOT= 0.9%
+Copter::throttle_loop            MIN=  38 MAX=  48 AVG=  40 OVR=  0 SLP=  0, TOT= 0.1%
+AP_GPS::update                   MIN=  54 MAX= 120 AVG=  68 OVR=  0 SLP=  0, TOT= 0.3%
+Copter::update_batt_compass      MIN=  16 MAX=  27 AVG=  24 OVR=  0 SLP=  0, TOT= 0.0%
+RC_Channels::read_aux_all        MIN=   3 MAX=  12 AVG=   4 OVR=  0 SLP=  0, TOT= 0.0%
+Copter::auto_disarm_check        MIN=   7 MAX=  17 AVG=   8 OVR=  0 SLP=  0, TOT= 0.0%
+AHRSTrimming::auto_run           MIN=   2 MAX=  11 AVG=   2 OVR=  0 SLP=  0, TOT= 0.0%
+Copter::read_rangefinder         MIN=  58 MAX=  80 AVG=  67 OVR=  0 SLP=  0, TOT= 0.1%
+AP_Proximity::update             MIN=   7 MAX=  20 AVG=  13 OVR=  0 SLP=  0, TOT= 0.2%
+Copter::update_altitude          MIN= 156 MAX= 180 AVG= 170 OVR= 30 SLP=  0, TOT= 0.1%
+Copter::run_nav_updates          MIN=   7 MAX= 498 AVG=  28 OVR=  6 SLP=  0, TOT= 0.1%
+Copter::update_throttle_hover    MIN=   3 MAX= 495 AVG=   9 OVR=  3 SLP=  0, TOT= 0.1%
+ModeSmartRTL::save_position      MIN=   8 MAX=  24 AVG=  16 OVR=  0 SLP=  0, TOT= 0.0%
+AC_Sprayer::update               MIN=   5 MAX=   6 AVG=   5 OVR=  0 SLP=  0, TOT= 0.0%
+Copter::three_hz_loop            MIN=  20 MAX=  33 AVG=  25 OVR=  0 SLP=  0, TOT= 0.0%
+AP_ServoRelayEvents::update_even MIN=   5 MAX= 453 AVG=  16 OVR=  3 SLP=  0, TOT= 0.1%
+Copter::update_precland          MIN=   6 MAX= 524 AVG=  21 OVR=113 SLP=  0, TOT= 0.7%
+Copter::loop_rate_logging        MIN=   5 MAX= 436 AVG=  11 OVR=113 SLP=  0, TOT= 0.3%
+Compass::cal_update              MIN=  10 MAX=  18 AVG=  10 OVR=  0 SLP=  0, TOT= 0.1%
+AP_Notify::update                MIN=   4 MAX=  14 AVG=   6 OVR=  0 SLP=  0, TOT= 0.0%
+Copter::one_hz_loop              MIN=  74 MAX=  83 AVG=  79 OVR=  0 SLP=  0, TOT= 0.0%
+Copter::ekf_check                MIN=  35 MAX=  44 AVG=  37 OVR=  0 SLP=  0, TOT= 0.0%
+Copter::check_vibration          MIN=   9 MAX=  12 AVG=  10 OVR=  0 SLP=  0, TOT= 0.0%
+Copter::gpsglitch_check          MIN=   4 MAX=   6 AVG=   4 OVR=  0 SLP=  0, TOT= 0.0%
+Copter::takeoff_check            MIN=   6 MAX=  18 AVG=   9 OVR=  0 SLP=  0, TOT= 0.0%
+Copter::standby_update           MIN=   3 MAX=  17 AVG=   6 OVR=  0 SLP=  0, TOT= 0.1%
+Copter::lost_vehicle_check       MIN=  12 MAX=  25 AVG=  15 OVR=  0 SLP=  0, TOT= 0.0%
+GCS::update_receive              MIN=  55 MAX=1008 AVG=  73 OVR=125 SLP=  0, TOT= 2.4%
+GCS::update_send                 MIN= 116 MAX= 588 AVG= 147 OVR=316 SLP=  0, TOT= 3.9%
+Copter::ten_hz_logging_loop      MIN= 332 MAX= 400 AVG= 357 OVR= 17 SLP=  0, TOT= 0.3%
+Copter::twentyfive_hz_logging    MIN=   8 MAX=  16 AVG=  12 OVR=  0 SLP=  0, TOT= 0.0%
+AP_Logger::periodic_tasks        MIN=  10 MAX= 540 AVG=  14 OVR=181 SLP=  0, TOT= 0.4%
+AP_InertialSensor::periodic      MIN=   3 MAX= 532 AVG=  10 OVR=127 SLP=  0, TOT= 0.3%
+AP_Scheduler::update_logging     MIN= 122 MAX= 122 AVG= 122 OVR=  1 SLP=  0, TOT= 0.0%
+AP_TempCalibration::update       MIN=   4 MAX=   8 AVG=   5 OVR=  0 SLP=  0, TOT= 0.0%
+AP_NMEA_Output::update           MIN=   4 MAX=   8 AVG=   5 OVR=  0 SLP=  0, TOT= 0.0%
+AP_Vehicle::update_dynamic_notch MIN=   8 MAX= 482 AVG=  11 OVR=151 SLP=  0, TOT= 0.3%
+AP_VideoTX::update               MIN=   3 MAX=   5 AVG=   4 OVR=  0 SLP=  0, TOT= 0.0%
+AP_Tramp::update                 MIN=   4 MAX=   6 AVG=   4 OVR=  0 SLP=  0, TOT= 0.0%
+AP_Vehicle::send_watchdog_reset_ MIN=   8 MAX=   8 AVG=   8 OVR=  0 SLP=  0, TOT= 0.0%
+AP_Vehicle::publish_osd_info     MIN=  16 MAX=  17 AVG=  16 OVR=  3 SLP=  0, TOT= 0.0%
+AP_TemperatureSensor::update     MIN=   4 MAX=   6 AVG=   5 OVR=  0 SLP=  0, TOT= 0.0%
+AP_Vehicle::accel_cal_update     MIN=  10 MAX=  16 AVG=  11 OVR=  0 SLP=  0, TOT= 0.0%
+AP_AIS::update                   MIN=   6 MAX=   8 AVG=   7 OVR=  0 SLP=  0, TOT= 0.0%
+AP_EFI::update                   MIN=   2 MAX= 513 AVG=  10 OVR=  1 SLP=  0, TOT= 0.0%
+AP_Vehicle::one_Hz_update        MIN=  56 MAX=  57 AVG=  56 OVR=  0 SLP=  0, TOT= 0.0%
+AP_Filters::update               MIN=   6 MAX=   6 AVG=   6 OVR=  0 SLP=  0, TOT= 0.0%
+AP_Stats::update                 MIN=  16 MAX=  19 AVG=  18 OVR=  0 SLP=  0, TOT= 0.0%
+AP_Vehicle::update_arming        MIN=  54 MAX=  57 AVG=  55 OVR=  3 SLP=  0, TOT= 0.0%
