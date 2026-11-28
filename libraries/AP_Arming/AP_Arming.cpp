@@ -1216,6 +1216,11 @@ bool AP_Arming::system_checks(bool report)
         return false;
     }
 
+    if (check_enabled(Check::SYSTEM) && !hal.util->arming_checks(sizeof(buffer), buffer)) {
+        check_failed(Check::SYSTEM, report, "%s", buffer);
+        return false;
+    }
+
     if (check_enabled(Check::PARAMETERS)) {
 #if !AP_GPS_BLENDED_ENABLED
         if (!blending_auto_switch_checks(report)) {
