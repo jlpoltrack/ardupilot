@@ -112,6 +112,15 @@ def pre_build(self):
     lib_vars['WAF_BUILD_TARGET'] = self.targets
     lib_vars['ARDUPILOT_LIB'] = self.bldnode.find_or_declare('lib/').abspath()
     lib_vars['ARDUPILOT_BIN'] = self.bldnode.find_or_declare('lib/bin').abspath()
+    sdkconfig_srcs = [self.srcnode.find_or_declare(self.env.AP_HAL_ESP32+"/sdkconfig.defaults")]
+    board_sdkconfig = self.srcnode.find_node('libraries/AP_HAL_ESP32/hwdef/%s/sdkconfig.defaults' % self.env.BOARD)
+    if board_sdkconfig is not None:
+        lib_vars['BOARD_SDKCONFIG_DEFAULTS'] = board_sdkconfig.abspath()
+        sdkconfig_srcs.append(board_sdkconfig)
+    # functions listed here are linked into IRAM (Tools/scripts/esp32_iram_place.py)
+    iram_list = self.srcnode.find_node('libraries/AP_HAL_ESP32/hwdef/%s/iram_functions.txt' % self.env.BOARD)
+    if iram_list is not None:
+        lib_vars['BOARD_IRAM_LIST'] = iram_list.abspath()
     target = self.env.ESP32_TARGET
     esp_idf = self.cmake(
             name='esp-idf',
@@ -127,7 +136,7 @@ def pre_build(self):
     # the sdkconfig WILL NOT cause it to be deleted as it's not an input. this
     # is by design so the user can tweak it for testing purposes.
     clean_sdkconfig_task = esp_idf_showinc.create_task("clean_sdkconfig",
-        src=self.srcnode.find_or_declare(self.env.AP_HAL_ESP32+"/sdkconfig.defaults"),
+        src=sdkconfig_srcs,
         tgt=self.bldnode.find_or_declare("esp-idf_build/.clean-stamp-sdkconfig"))
 
     esp_idf_showinc.post()

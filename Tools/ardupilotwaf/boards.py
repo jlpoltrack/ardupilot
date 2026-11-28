@@ -1163,14 +1163,33 @@ class esp32(Board):
             CONFIG_HAL_BOARD_SUBTYPE = 'HAL_BOARD_SUBTYPE_NONE',
         )
 
-        if self.name.endswith("empty"):
-            # for empty targets build as SIM-on-HW
+        # hwdef env lines land in cfg.env, not in the env being built here
+        if self.name.endswith("empty") or cfg.env.SIM_ENABLED:
+            # for empty targets (or hwdef "env SIM_ENABLED 1") build as SIM-on-HW
             env.DEFINES.update(AP_SIM_ENABLED = 1)
             env.AP_LIBRARIES += [
                 'SITL',
             ]
         else:
             env.DEFINES.update(AP_SIM_ENABLED = 0)
+
+        # hwdef ESP32_CAN lines set HAL_NUM_CAN_IFACES, but the hwdef is read after
+        # Board.configure_env() looked at with_can, so add the CAN build pieces here
+        if cfg.env.HAL_NUM_CAN_IFACES:
+            self.with_can = True
+            env.with_can = True
+            env.AP_LIBRARIES += [
+                'AP_DroneCAN',
+                'modules/DroneCAN/libcanard/*.c',
+            ]
+            env.DEFINES.update(
+                CANARD_ENABLE_DEADLINE = 1,
+                DRONECAN_CXX_WRAPPERS = 1,
+                USE_USER_HELPERS = 1,
+                CANARD_ALLOCATE_SEM = 1,
+                CANARD_MULTI_IFACE = 1,
+                CANARD_IFACE_ALL = (1 << int(cfg.env.HAL_NUM_CAN_IFACES)) - 1,
+            )
 
         # FreeRTOS component from esp-idf expects this define
         env.DEFINES.update(ESP_PLATFORM = 1)
@@ -1222,6 +1241,8 @@ class esp32(Board):
         #                     '-DENABLE_PROFILE=1']
     def pre_build(self, bld):
         '''pre-build hook that gets called before dynamic sources'''
+        if bld.env.HAL_NUM_CAN_IFACES:
+            self.with_can = True
         from waflib.Context import load_tool
         module = load_tool('esp32', [], with_sys_path=True)
         fun = getattr(module, 'pre_build', None)
