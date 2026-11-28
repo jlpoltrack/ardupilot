@@ -40,12 +40,21 @@ namespace SITL {
 class CRSF : public SerialDevice {
 public:
 
-    CRSF() {};
+    // send_rc: also act as a receiver, sending RC channels (150 Hz) and link statistics
+    CRSF(bool send_rc = false) : _send_rc(send_rc) {};
 
     // update state
     void update();
 
 protected:
+    void send_frame(uint8_t type, const uint8_t *payload, uint8_t len);
+    void send_rc_channels();
+    void send_link_statistics();
+
+    const bool _send_rc;
+    uint32_t _last_rc_us;
+    uint8_t _rc_count;
+
     enum DataID {
         VTX_FRAME           = 0x00,
         VTX_TELEM           = 0x01,

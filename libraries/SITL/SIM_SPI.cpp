@@ -25,6 +25,7 @@
 
 #include "SIM_RAMTRON_FM25V02.h"
 #include "SIM_JEDEC_MX25L3206E.h"
+#include "SIM_Invensense_v3_SPI.h"
 
 #include <signal.h>
 
@@ -35,6 +36,12 @@ static RAMTRON_FM25V02 ramtron_FM25V02;  // 32kB 2-byte-addressing
 #endif
 #if AP_SIM_JEDEC_MX25L3206E_ENABLED
 static JEDEC_MX25L3206E jedec_MX25L3206E;
+#endif
+#if AP_SIM_INVENSENSEV3_SPI_ENABLED
+static InvensenseV3_SPI invensensev3_spi;
+#if AP_SIM_INVENSENSEV3_SPI2_ENABLED
+static InvensenseV3_SPI invensensev3_spi2;
+#endif
 #endif
 
 struct spi_device_at_cs_pin {
@@ -47,6 +54,12 @@ struct spi_device_at_cs_pin {
 #endif
 #if AP_SIM_JEDEC_MX25L3206E_ENABLED
     { 1, 0, jedec_MX25L3206E },
+#endif
+#if AP_SIM_INVENSENSEV3_SPI_ENABLED
+    { AP_SIM_INVENSENSEV3_SPI_BUS, AP_SIM_INVENSENSEV3_SPI_CS, invensensev3_spi },
+#if AP_SIM_INVENSENSEV3_SPI2_ENABLED
+    { AP_SIM_INVENSENSEV3_SPI2_BUS, AP_SIM_INVENSENSEV3_SPI2_CS, invensensev3_spi2 },
+#endif
 #endif
 };
 

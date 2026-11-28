@@ -28,6 +28,9 @@ private:
 
     void reset();
 
+    void advance(uint32_t now_us);
+    int rdwr_command(I2C::i2c_rdwr_ioctl_data *&data);
+
     enum class Command : uint8_t {
         RESET = 0x1E,
 

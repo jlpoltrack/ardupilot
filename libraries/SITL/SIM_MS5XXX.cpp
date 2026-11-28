@@ -75,17 +75,19 @@ void MS5XXX::convert_D2()
 
 void MS5XXX::update(const class Aircraft &aircraft)
 {
-    const uint32_t now_us = AP_HAL::micros();
-    // static uint32_t then_us = 0;
-    // ::fprintf(stderr, "update: s=%u now=%u delta=%u cmd-age=%u\n", (unsigned)state, (unsigned)now_us, (unsigned)(now_us - then_us), (unsigned)(now_us-command_start_us));
-    // then_us = now_us;
+    advance(AP_HAL::micros());
+}
 
+// the chip keeps its own time: rdwr() also advances it, so it works
+// when nothing steps the simulation (sim-on-hardware during setup)
+void MS5XXX::advance(uint32_t now_us)
+{
     switch (state) {
     case State::COLD:
-        command_start_us = now_us;
+        // power-on is at boot (command_start_us starts at zero)
         prom_loaded = false;
         state = State::COLD_WAIT;
-        break;
+        FALLTHROUGH;
     case State::COLD_WAIT:
         // 1ms to do anything....
         if (now_us - command_start_us < 1) {
@@ -149,6 +151,16 @@ void MS5XXX::update(const class Aircraft &aircraft)
 }
 
 int MS5XXX::rdwr(I2C::i2c_rdwr_ioctl_data *&data)
+{
+    const uint32_t now_us = AP_HAL::micros();
+    advance(now_us);
+    const int ret = rdwr_command(data);
+    // start the clock of a command just taken at its receipt time
+    advance(now_us);
+    return ret;
+}
+
+int MS5XXX::rdwr_command(I2C::i2c_rdwr_ioctl_data *&data)
 {
     struct I2C::i2c_msg &msg = data->msgs[0];
     // if (data->nmsgs != 1) {
