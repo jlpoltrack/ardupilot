@@ -62,6 +62,19 @@ FSBL flow: caches on, clocks to 600 MHz, optional OTP fuse VDDIO3_HSLV (one-way;
 
 USART1, USART2, UART4 and USB DFU (0483:DF11), STM32CubeProgrammer protocol (AN5275). A blank NOR falls through to serial boot. In practice: CubeProgrammer with the external loader `MX25UM51245G_STM32N6570-NUCLEO.stldr`.
 
+## Boot model: load and run (proposed 2026-12-05, owner to decide)
+
+Researcher study, documents and code only, no measurements. **Recommendation: the ArduPilot bootloader is the FSBL; it copies the app from the NOR into on-chip RAM, checks CRC/signature on the RAM copy and jumps. Not XIP.** Same for the Nucleo and a later flight controller.
+
+- Why: under XIP any erase/program on the NOR stops code fetch, so parameters can't live there (existing XIP boards keep them on SD or FRAM); the app is the same RAM-linked image the debugger loads in Phase 1-3 and keeps its own clock init (under XIP the bootloader must set the final clocks); the copy can run in 1-line SPI like the ROM, so no one-way `VDDIO3_HSLV` fuse, no octal DTR calibration, no memory-mapped mode and none of its errata (ES_55, ES_257, ES_62/64); RAM is ample: ~2 MB code + ~2 MB data vs ArduCopter 1.64 MB and 1055 KB total RAM on an H743.
+- Layout (inference): app copied to AXISRAM3-7 at 0x34200000 (2048 KB contiguous, shut down at reset, so the bootloader powers them), clear of the bootloader at 0x34180000. Copy time est. 10 ms (octal) to 0.3 s (1-line, 2 MB).
+- Bootloader: fits easily in the ROM's 511 KB window (256 KB if a second copy is kept at flash offset 0x40000); must bring up XSPI in every option; needs only its own clocks, the app reinitialises.
+- Nucleo: 1-line copy first; `HAL_USE_EMPTY_STORAGE`, then parameters in the NOR (new `Storage.cpp` backend) or an SPI FRAM. Flight controller: FRAM + SD, flash RESET# tied to NRST, octal read for fast watchdog reboots, two app slots, signed FSBL.
+- What would change it: using the NPU (AXISRAM3-6 are its memory), firmware growing past ~2 MB.
+- ArduPilot work for this option: an XSPI LLD in ChibiOS; `WSPIDevice.cpp:70-91` (OCTOSPI-specific); `AP_FlashIface_JEDEC.cpp` (no Macronix entry, quad or Winbond octal only, 24-bit addressing, 32 MB cap); `chibios_hwdef.py` (0x90000000 base, 32 MB check, internal-flash assumptions, a RAM-only linker branch); `Tools/ardupilotwaf/chibios.py:165-168` plus a step writing the ROM header; in the bootloader replace `start_xip_mode` (`bl_protocol.cpp:260-265`) with the RAM copy and point `APP_START_ADDRESS` and `AP_CheckFirmware.cpp` at it; per-family clock gating before the jump (`bl_protocol.cpp:311-327`); bootloader self-update writes NOR offset 0 (`Util.cpp:234`).
+- Board measurements that settle it: CPUInfo and loop time with code in AXISRAM3-6, AXISRAM1/2, ITCM and (for comparison) XIP; 2 MB copy time in 1-line mode; free RAM; software and watchdog reset with the flash left in octal mode; `SYSCFG_NPU_ICNCR` interleaving at reset; cache sizes (CCSIDR).
+- Needs the Macronix MX25UM51245G datasheet (sector sizes, erase times, endurance, 1-line clock limit, dummy cycles).
+
 ## Unresolved
 
 - Download buffer 0x34108000 (UM Table 19) vs 0x34180000 (figures, linker scripts). Phase 1 links the dev-boot image at 0x34180400 (UM3234 3.9.2 fig. 8 and ST's linker scripts agree), so the same address serves a later FSBL.
