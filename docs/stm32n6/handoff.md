@@ -1,0 +1,99 @@
+# STM32N6 port: handoff
+
+Start here when picking the port up on another machine or in a new session. State as of 2026-12-05, paused by the owner after Phase 4 job J4.
+
+## Read first
+
+1. `AGENTS.md` (repo rules: commit format, `check_branch_conventions.py`, vendor docs, ChibiOS fork).
+2. `docs/stm32n6/README.md`: phases, status, open questions.
+3. The topic docs as the job needs them: `boot.md` (boot ROM, FSBL, XSPI, NOR layout), `memory-security.md` (RAM map, TCM split, caches, RIF), `clocks-power.md`, `peripherals.md`, `ardupilot-hooks.md` (every ArduPilot change and what is left), `nucleo.md` (board, pins, programming), `hardware-checks.md` (the queue of board tests), `vendor-docs.md`.
+
+## Repos and branches
+
+| Repo | Remote | Branch |
+|---|---|---|
+| ArduPilot | `jlpoltrack/ardupilot` (`origin`) | `stm32n6` |
+| ChibiOS (submodule `modules/ChibiOS`) | `jlpoltrack/ChibiOS` (`origin`); `ArduPilot/ChibiOS` as `upstream` | `stm32n6` |
+
+`.gitmodules` already points ChibiOS at the fork. Clone with `git clone -b stm32n6 --recurse-submodules`, or after a plain clone run `git submodule update --init --recursive`, then check out `stm32n6` inside `modules/ChibiOS` (the submodule commit is on that branch). Never edit `modules/` without committing in the fork's branch and bumping the submodule in a `modules:` commit; ChibiOS code uses 2-space indentation.
+
+## Machine setup
+
+- Toolchain: Arm GNU Toolchain 15.3.Rel2 (`arm-none-eabi-gcc` 15.3.1, Homebrew `/opt/homebrew/bin`). The port also built clean with GCC 10.2.1 (`gcc-arm-none-eabi-10-2020-q4-major`), ArduPilot's reference compiler; recheck with it before a release.
+- Python: system python lacks the build modules. Make a venv and run waf with it: `python3 -m venv <venv>`, then `<venv>/bin/pip install empy==3.3.4 pymavlink pyserial future lxml intelhex dronecan pexpect fastcrc pytest flake8`; build with `<venv>/bin/python ./waf ...`.
+- Vendor documents: not in git (`vendor/` is excluded through `.git/info/exclude`; add `/vendor/` there on the new clone). Copy the `vendor/` folder from the old machine (`Forks/ardupilot/vendor/`), or get each document again by hand from st.com (list and folder names in `vendor-docs.md`). ST blocks scripted downloads; ST's GitHub repos (`STM32CubeN6`, `cmsis-device-n6`) may be fetched.
+- STM32CubeProgrammer 2.21 with `STM32_SigningTool_CLI` and the external loader `MX25UM51245G_STM32N6570-NUCLEO.stldr`, for writing the bootloader to the NOR (boot.md). Paths per machine: `~/.claude/docs/debug-probes.md`.
+- FSBL header test reference: `Tools/ardupilotwaf/tests/test_stm32n6_fsbl.py` compares against ST's OpenBootloader pair from `STM32CubeN6` (`Projects/STM32N6570-DK/Applications/OpenBootloader/Binaries/NOR_Binary/`: the `.bin` and `-trusted.stm32`). Fetch them outside the repo and point `STM32N6_FSBL_REF` at the `.bin`; without it the comparison is skipped.
+
+## Build commands
+
+- App: `./waf configure --board Nucleo-N657X0-Q` then `./waf copter`. Text about 1.39 MB of the 2048 KB RAM image slot (owner: keep the 2 MB slot for now).
+- Bootloader: `Tools/scripts/build_bootloaders.py Nucleo-N657X0-Q` writes `Tools/bootloaders/Nucleo-N657X0-Q_bl.bin` (FSBL header included); it leaves `build/` configured as the bootloader.
+- ChibiOS demo: `modules/ChibiOS/demos/STM32/RT-STM32N657X0-NUCLEO144` (`make`; clean it after).
+- Dev boot on hardware (no flash boot yet): `Tools/scripts/stm32n6_devboot_load.sh` (TCM split, AXISRAM3-7 power-up, load at 0x34200000, start).
+
+## Checks every job ran (redo them)
+
+The scratch scripts did not move with the repo; rebuild the method:
+
+1. Before/after generator output: run `libraries/AP_HAL_ChibiOS/hwdef/scripts/chibios_hwdef.py` for a set of boards and bootloaders (J2/J4 used 28 boards and 11 bootloader configs, including every QSPI/OSPI board such as SPRacingH7, SPRacingH7RF, CubeRedPrimary) into two folders at the base and the new commit; `diff -r` must be empty except for the N6.
+2. Before/after builds: CubeOrange and MatekH743 copter, and two or three H7 bootloaders; text/data/bss identical, and sha256 identical or differing only in the embedded git hashes.
+3. `Tools/scripts/check_branch_conventions.py --base-branch <commit before the job>`.
+4. No compiler warnings; GCC 15.3's linker notices about an executable stack and an RWX segment are pre-existing (CubeOrange has them too). Pixhawk6X fails under GCC 15 at the base already (`-Werror=address` in ChibiOS MACv2).
+
+## Where it stands
+
+Every result is from builds; nothing has run on a board yet (the Nucleo was not at hand). Board tests queue in `hardware-checks.md`.
+
+- Phases 0-3 done: ChibiOS platform, DMA3 (GPDMA1/HPDMA1), MPU and caches, ArduPilot running from RAM at 0x34200000.
+- Phase 5 done except Ethernet and USB high speed: timers/DShot, SPI, I2C, ADC, RNG (configuration C kept: the RNG clock is a fixed 64 MHz and AN4230's N6 values are for 48 MHz), USB OTG1 full speed (SERIAL0), FDCAN (CAN1), SDMMC2 (Morpho CN3).
+- Phase 4 (boot from flash), jobs:
+  - J1 done: ChibiOS `XSPIv1` WSPI driver, IC3 50 MHz.
+  - J2+J3 done: ArduPilot WSPI/XSPI glue, generator keys `EXT_FLASH_BASE`/`EXT_FLASH_MAX_MB`, `AP_FlashIface_MX25UM`, `examples/mx25um_test`.
+  - J4 done: bootloader builds as the FSBL at 0x34180400 with the v2.3 header writer (`Tools/ardupilotwaf/stm32n6_fsbl.py`).
+  - **J5 next** (paused for the owner's go): the boot flow, below.
+  - J6: parameter storage in the NOR, below.
+
+## Owner decisions in force
+
+- Never burn the HSLV_VDDIO3 OTP fuse: XSPI2 runs 1-line SDR at 50 MHz (IC3 = PLL1/24). Never run ST's example projects unmodified: they burn it unless built with `NO_OTP_FUSE`.
+- Never leave the flash in octal mode and never write CR2 DEFSOPI/DEFDOPI or the WPSEL/T-B OTP bits (flash RESET# seems to reach only TP7).
+- NOR layout: FSBL1 0x000000 (image with header, <= 256 KB); FSBL2 reserved 0x040000 (don't rely on it, ES_13/14); app slot 0x100000-0x2FFFFF (2 MB); storage 2 x 64 KB at 0x300000; the rest free (logs later).
+- Parameters live in the NOR (FRAM can come with the carrier board).
+- First bootloader install with STM32CubeProgrammer and the external loader; updates afterwards over USB with `uploader.py`.
+- App slot and RAM image 2048 KB for now.
+- SPI on SPIv4; USB full speed first, high speed later.
+- TCM split: reset split 64/128 KB for now; the owner leans to all-TCM 256/256, decided by board measurement.
+- Order: all software first (finish Phase 4, then Ethernet after Phase 4, then Phase 6 Helium filtering), then a Nucleo carrier board (sensors, SD, FRAM, CAN, PWM, UARTs, power; needs the Morpho headers).
+
+## J5: bootloader boot flow
+
+Replace the `TODO(N6 J5)` stubs (`Tools/AP_Bootloader/support.cpp`, `bl_protocol.cpp`, `mcu_n6.h`; list in boot.md, Bootloader as FSBL). Order from ROM entry:
+
+1. Early init: the ROM leaves its MPU on (execution limited to the loaded image), the I-cache on and TIM2 in use; reprogram or disable the MPU before the jump. TCM split: compare `SYSCFG_CM55TCMCR` with `HAL_CM55TCMCR_SIZE`; if different, write it once, read it back, restore the ES_28 muxes and software-reset; if it didn't take, report that a power cycle is needed (memory-security.md, TCM split). Replace the app's TCM check in `board.c` for the bootloader.
+2. Clocks: ChibiOS N6 init already copes with the ROM's running PLL1. Log `RCC_CCIPR6` at entry on the first board run (ES_29).
+3. Power up AXISRAM3-7 (RAMCFG SRAMSD bit 20, read back; RCC_MEMENSR) before any access: touching it unpowered hangs the bus.
+4. XSPI handover: idle the ROM's XSPI1 (BUSY=0 or ABORT; ES_62/64), RCC-reset XSPI1/XSPI2/XSPIM (XSPIM back to direct mode), then `wspiStart` on XSPI2, soft reset 66h/99h, ID C2 80 3A (`AP_FlashIface_MX25UM`).
+5. Copy the app from NOR 0x100000 to 0x34200000 (2 MB at 50 MHz 1-line, about 0.34 s; or read the app descriptor and copy only `image_size`), then clean the D-cache.
+6. `check_good_firmware` on the RAM copy (`FLASH_LOAD_ADDRESS` 0x34200000 already set). Hook the copy in before every check: at start (`AP_Bootloader.cpp`) and in `jump_to_app` after an upload (`PROTO_BOOT`).
+7. Jump: stop USB, UARTs and XSPI2 (BUSY=0, flash in SPI mode); MPU; clean the D-cache and invalidate the I-cache; VTOR = 0x34200000, MSP = vector[0], branch to vector[1]; give the `rccDisable*` branches an N6 arm.
+8. `flash_func_*` over the NOR app slot: 64 KB sectors (32), read by indirect read, program through the MX25UM driver. ECC trap: the EXTF path writes the lead words as 0xFF and programs them again later, and program chunks need not be 16-byte aligned; both program a 16-byte ECC chunk twice and turn its ECC off until erase. Buffer whole aligned chunks and write the lead chunk once (ardupilot-hooks.md).
+9. Every software reset in the bootloader and in the app's `Scheduler::reboot` restores the ES_28 muxes first, OTGPHY1CKREFSEL included (USB is not stopped on reboot), with both clock sources running (ES0620 ES_28; clocks-power.md, peripherals.md USB).
+10. Chip ID: `get_mcu_id()` returns 0 today; IDCODE needs the debug clock and reads wrong on rev B (ES_6).
+
+Board proof (hardware-checks.md): CubeProgrammer writes `_bl.bin` at 0x70000000; flash boot (JP1 1-2, JP2 1-2) reaches the bootloader on USB; `uploader.py` writes the app; a power cycle boots the app from NOR; a software reboot boots again (ES_28); a wrong TCM split triggers apply-and-reset.
+
+## J6: parameter storage in the NOR
+
+New `StorageBackend::ExtFlash` in `libraries/AP_HAL_ChibiOS/Storage.{h,cpp}`: `AP_FlashStorage` with H7-type 32-byte write-once records (fits the MX25UM's 16-byte ECC chunks), two 64 KB blocks at 0x300000 through `AP_FlashIface_MX25UM`; read at init only, erase (BE4B, up to 2 s) only when disarmed, with `EXPECT_DELAY`. Remove `HAL_USE_EMPTY_STORAGE` from the Nucleo hwdef. Keep `HAL_NO_FLASH_SUPPORT` and `AP_BOOTLOADER_FLASHING_ENABLED 0`. Board proof: a parameter survives a reboot, a forced block switch, and erase is refused while armed.
+
+## Later
+
+Ethernet (LAN8742A on RMII; N6 MAC is a newer version of the H7's, a bus master needing RIF setup), USB high speed, Phase 6 Helium (gyro FFT first, then notch/LPF), octal copy in the bootloader and bootloader self-update (optional), the remaining `TODO(N6)` items (MCU temperature/VREFINT, I2C ES_8 BERR, ITCM hot-code measurement, `@SYS/flash.bin` reading 0x08000000). Upstream candidates once proven on a board: the FDCAN3 handler mapping fix (`6785198d90`), the DMA3 bugs (forum report).
+
+## Working conventions
+
+- One subsystem per commit, `Subsystem: description`; no `Co-Authored-By: Claude` trailer.
+- Docs move with code: each job updates README status, the topic doc, `ardupilot-hooks.md` and `hardware-checks.md`.
+- Jobs went to subagents at the Opus tier (senior-coder for code, senior-researcher for read-only research) with a written brief; the orchestrator reviewed shared-code diffs before pushing.
+- Before a release: a Fable code review (principal-researcher) of the changes since the last review.

@@ -4,6 +4,8 @@ Working notes for the `stm32n6` branch: porting ArduPilot (ChibiOS HAL) to the S
 
 Findings come from ST's documents (kept untracked in `vendor/`, see [vendor-docs.md](vendor-docs.md)), ST's GitHub (`STM32CubeN6`, `cmsis-device-n6`) and the tree as of upstream `372f21f6f5` (2026-12-04). Paraphrased, with section references; check addresses against the PDF before relying on them.
 
+New machine or new session: start with [handoff.md](handoff.md) (setup, state, decisions, next jobs).
+
 | Note | Covers |
 |---|---|
 | [boot.md](boot.md) | Boot ROM, boot pins, FSBL header and signing, dev boot, flash layout, boot errata |
