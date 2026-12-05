@@ -18,7 +18,7 @@ RM = RM0486. Secure alias = non-secure alias + 0x10000000.
 | BKPSRAM | 0x2C000000 | 8 KB | on |
 
 - TCM split is set once per reset in SYSCFG_CM55TCMCR (reset 0x87: ITCM 64 KB, DTCM 128 KB). Options: ITCM 64/128/256 KB, DTCM 128/256 KB, the extra taken from FLEXRAM (RM 10 Table 36: ITCM +64 or +192 KB, DTCM +128 KB); a reboot is needed to change it. The extended part has 1 wait state; DS14791 Table 25 rates 600/800 MHz with "Base-TCM 0 wait states, Flex-TCM 1 wait state", so keep ITCMWSDISABLE/DTCMWSDISABLE clear. As TCM, FLEXMEM spends a quarter of its cells on ECC (ITCM +64 KB uses 80 KB, +192 KB uses 240 KB; DTCM +128 KB uses 160 KB); the whole 400 KB as TCM leaves no FLEXRAM. Baseline equals H743 (ITCM 64, DTCM 128); growing ITCM resembles H723/H730's option-byte TCM sharing.
-- TCM plan (reset split decided by owner 2026-12-05 as the Phase 3 start): reset split first. ITCM: interrupt handlers (`PORT_IRQ_ATTRIBUTES` = `__FASTRAMFUNC__`) and hot code picked from CPU measurements, copied at startup (needs the `CRT0_INIT_RAMFUNCS` block in `crt0_v8m-ml.S`). DTCM: stacks and ArduPilot's fast heap (flag 2), not DMA buffers until GPDMA reach to TCM is known. Grow to ITCM 128/DTCM 256 if measurements justify it; FLEXRAM's 400 KB is otherwise plain RAM.
+- TCM plan: reset split first (owner, 2026-12-05). The owner leans towards giving all of FLEXRAM to TCM (ITCM 256 + DTCM 256), to be measured on hardware; the split is one hwdef line, see [TCM split](#tcm-split-phase-3-2026-12-05).
 - AXISRAM3-6: clear RAMCFG_AXISRAMxCR.SRAMSD, read back, then set the RCC_MEMENR bit. Clocked by sysd (IC11).
 - AXISRAM7 (CACHEAXI RAM): no SRAMSD; its clock (RCC_MEMENR.CACHEAXIRAMEN, bit 10) is off at reset, so it is usable only once that is set (RM 14 "Memory handling"; RAMCFG 10.4's "operates as internal RAM" means SRAM mode, not cache). Keep CACHEAXI_CR1.EN 0: cache mode hides it.
 - VENCRAM (0x34400000, 128 KB, contiguous after AXISRAM7): usable by the system when the video encoder is unused, after SYSCFG_VENCRAMCR.VENCRAM_EN = 1 and RCC_MEMENR.VENCRAMEN (bit 11) (RM 45.4.10). Not used yet.
@@ -26,7 +26,37 @@ RM = RM0486. Secure alias = non-secure alias + 0x10000000.
 - App image: AXISRAM3-7 (decided 2026-12-05, boot.md). Free for data: AXISRAM1, FLEXRAM, AXISRAM2 above 0x3410E000, TCMs, AHBSRAM.
 - ECC only on TCM and BKPSRAM. AXISRAM1/2 are erased by hardware on reset.
 - An access to a peripheral or RAM with its clock off freezes the system (RCC 14.6.9).
-- Which DMA masters reach which RAM is not stated as a table in the RM; TCM reachability by GPDMA/USB/SDMMC is not stated.
+- DMA reach (RM 2.1.2 and its Figure 1, the interconnect top view): there is no table, but the figure and text say:
+  - AXISRAM1/2 and FLEXRAM are slaves of the STNoC AXI interconnect, so every AXI master reaches them: HPDMA1's AXI port, SDMMC1/2, OTG1/2, ETH1, and GPDMA1 through the AHB matrix (AHBM) and its AHB2AXI bridge into the STNoC.
+  - AHBSRAM1/2 (and BKPSRAM) hang on AHBM: GPDMA1 and HPDMA1's AHB port reach them directly, the AXI masters through the STNoC to AHBM bridge (XHB400).
+  - AXISRAM3-6 and the TCMs sit behind the NPU NIC, which the STNoC reaches; the figure labels that port "AXISRAM3/4/5/6 + NPU CACHE RAM + TCMs (DMA3)" and the TCM link "ITCM & DTCM for DMA3", ending at the CPU's S-AHB slave port. The text names only HPDMA1's AXI port and the NPU as TCM users. RISAF1 filters TCM accesses (RM Table 3).
+  - Used here: TCM not DMA-capable (GPDMA1 reach to TCM unstated; ArduPilot only allocates GPDMA1 channels). Hardware checks list the open points.
+
+## TCM split (Phase 3, 2026-12-05)
+
+- Selection: `TCM_SIZE_KB <itcm> <dtcm>` in hwdef.dat (Nucleo: `64 128`, the reset split). `tcm_split()` in `STM32N657xx.py` turns it into the RAM map, `INSTRUCTION_RAM` (ITCM from +1 KB, as H7), `DATA_RAM` (DTCM first 16 KB, stacks) and `HAL_CM55TCMCR_SIZE`; the generator writes the linker regions and `HAL_MEMORY_REGIONS` from them. Unsupported pairs are a configure error.
+
+| ITCM, DTCM (KB) | CM55TCMCR sizes | FLEXRAM left (RM Table 36) | Heap regions (KB) |
+|---|---|---|---|
+| 64, 128 (reset) | 0x87 | 0x34000000, 400 KB | 2167 |
+| 128, 128 | 0x88 | 0x34014000, 320 KB | 2087 |
+| 256, 128 | 0x89 | 0x3403C000, 160 KB | 1927 |
+| 64, 256 | 0x97 | 0x34028000, 240 KB | 2135 |
+| 128, 256 | 0x98 | 0x3403C000, 160 KB | 2055 |
+| 256, 256 | 0x99 | none | 1895 |
+
+- How the split is applied (RM 16.1.3, RM 10.3.2, PM0273 6.8.5):
+  - `SYSCFG_CM55TCMCR` (secure 0x56008008, reset 0x00000087, needs the SYSCFG clock, `RCC_APB4ENSR2` bit 0): CFGITCMSZ[3:0] and CFGDTCMSZ[7:4] are write-once ("rwo") and locked together: write both in one access; writing one blocks the other until the next power-on reset. Encodings: ITCM 0x7/0x8/0x9 = 64/128/256 KB, DTCM 0x8/0x9 = 128/256 KB.
+  - The register is reset only by `pwr_vsw_rstn`, the power-on reset of the VSW (backup) domain (RM 14.5.1), so the value survives NRST, software and watchdog resets. If VBAT stays up it may survive a VDD power cycle too (hardware check). ES_20: the RCC_BDCR VSWRST software reset is broken, so it is no way out.
+  - The core takes its TCM sizes at reset: ITCMCR/DTCMCR.SZ are read-only with the reset value derived from CFGITCMSZ/CFGDTCMSZ (PM0273 6.8.5), and RAMCFG says a reboot is needed (RM 10.3.2). So: write the register, then a system reset.
+  - ITCMWSDISABLE (bit 23) and DTCMWSDISABLE (bit 24) stay 0: FLEXMEM as TCM needs its wait state at 600/800 MHz (DS14791 Table 25).
+  - Changing the split after the register was written (any firmware since the last power-on) needs a power cycle.
+- Who applies it: not the app. A reset from the app in dev boot loses the image (AXISRAM3-6 power down, the ROM waits for the debugger), and in flash boot the bootloader must have it set before it uses FLEXRAM.
+  - App (`board.c`, `stm32n6_tcm_check()`, first thing in `__early_init`, before the ITCM copy): sets ITCMCR/DTCMCR.EN, then requires both the register (sizes and wait-state bits) and the core's SZ fields to equal `HAL_CM55TCMCR_SIZE`; otherwise it spins there. It never writes the register.
+  - Dev boot: `Tools/scripts/stm32n6_devboot_load.sh` reads `HAL_CM55TCMCR_SIZE` from the build's hwdef.h (or a third argument), writes the register and resets the chip through CubeProgrammer if it differs, then powers AXISRAM3-7 and loads. It stops with "power-cycle the board" if the register holds another value.
+  - Bootloader (Phase 4, to do): built with the same `TCM_SIZE_KB`; in its `__early_init` in place of `stm32n6_tcm_check()` (which would stop it), before touching FLEXRAM or TCM, if the core's SZ fields differ from its `HAL_CM55TCMCR_SIZE`: write the register (both fields, one access), read it back; if it took, restore the ES_28 clock muxes and reset; if not, do not start the app and report that a power cycle is needed.
+- Placement (both splits): vectors, code, constants and initialisers in the RAM image (0x34200000); ITCM from 0x10000400: interrupt handlers (`PORT_IRQ_ATTRIBUTES` = `__FASTRAMFUNC__`), `__FASTRAMFUNC__` and `__RAMFUNC__` code and H7's hot-code list (`common_extf.ld`: ChibiOS kernel and HAL, DMA, malloc, libm, AP_Math, ...), 34.4 KB, copied by crt1's `__init_ram_areas()` (area 1, `CRT0_AREAS_NUMBER 2`); the clock setup (`hal_lld.o`, `hal_safety.o`) stays out as it runs before the copy. DTCM: main stack 0x30000000 (1.5 KB), process stack 0x30000600 (7 KB), the rest from 0x30004000 a fast heap (flag 2). AXISRAM1: `.data`, `.bss` and the first heap. AHBSRAM: DMA3 link window (1 KB, `__dma3_base__` 0x38000000) and the DMA heap.
+- Not moved: the vector table stays in the image (H7's external-flash builds copy it to DTCM; here it is already in RAM and cached); hot constants (H7's `.ramdata` in DTCM) stay in the image. ITCM left after the code is not a heap (it would need the code size at generation time); with `256 256` that is about 220 KB to fill with hot code once measured.
 
 ## External windows (RM 2.3.2, 27, 28)
 
@@ -61,6 +91,7 @@ Untouched, every non-CPU master is blocked from RAM: reads return zero, writes v
 - CACHEAXI is on the NPU path only; leave it off and its 256 KB is RAM.
 - CPU L1 caches: no hardware coherency with DMA. Use non-cacheable MPU regions for DMA buffers, as ArduPilot's H7 port does (ST examples do the same).
 - ES_17: D-cache on breaks debugger views.
+- Done (Phase 3, 2026-12-05): ChibiOS `crt1.c` enables I- and D-cache for Cortex-M55 in `__cpu_init()` (CMSIS functions, invalidate first; MSCR.ICACTIVE/DCACTIVE reset to 1, FORCEWT to 0, PM0273 6.8.2). `--debug` builds of N6 boards get `HAL_DISABLE_DCACHE` (waf `chibios.py`, for ES_17), which `board.c` already honours on H7. DMA coherency as on H7: AHBSRAM1/2 is the only DMA-capable heap (flag 1) and is non-cacheable through MPU region 5 (MAIR attribute 2, normal non-cacheable, execute-never); `malloc.c` aligns DMA allocations to 32 bytes and `bouncebuffer.c` does H7's cache maintenance. AXISRAM1/2 and FLEXRAM carry flag 4 (reached by SDMMC and the other AXI masters, cacheable). The MPU is cleared of boot ROM regions and enabled with PRIVDEFENA: peripherals keep the default map's Device-nGnRE, execute-never (PM0273 4.2.5 Table 23).
 
 ## Peripheral bases (NS; RM Table 3, CMSIS)
 

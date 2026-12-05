@@ -42,13 +42,14 @@ FPDSCR resets to 0x00040000 (LTPSIZE = 4, no tail predication; PM 6.12.2, 6.12.6
 ## Caches (PM 6.5)
 
 - In-tree CMSIS is Core 5.1: no `core_cm55.h`, no `cachel1_armv7.h`, `core_cm33.h` has no cache functions. Done: CMSIS 5.9.0 Core headers added separately in `CH/os/common/ext/ARM/CMSIS-5.9` (commit `5ba163576`); other boards keep 5.1.
-- `crt1.c:143-146, 263-268` enables caches only for model 7; add 55. Caches are unknown at power-up: invalidate first.
-- ArduPilot cache call sites (`stm32_util.c`, `bouncebuffer.c`, `flash.c`, `malloc.c`, bootloader) are portable once the functions exist. They assume 32-byte lines: read CCSIDR on hardware to confirm.
-- ES_17: keep `HAL_DISABLE_DCACHE` for debug builds.
+- Done (ChibiOS `077443e86`): `crt1.c` enables I- and D-cache in `__cpu_init()` for models 7 and 55 (CMSIS functions invalidate first; contents are unknown at power-up, PM 6.5.12), and `__init_ram_areas()` cleans the D-cache and invalidates the I-cache after copying code for both. RT and OSLIB suites still pass on QEMU (which does not model caches).
+- ArduPilot cache call sites (`stm32_util.c`, `bouncebuffer.c`, `flash.c`, `malloc.c`, bootloader) are portable once the functions exist. They assume 32-byte lines: read CCSIDR on hardware to confirm. `bouncebuffer.c` and `malloc.c` (32-byte DMA alignment) now take their H7 paths for N6 too.
+- ES_17: `--debug` builds of N6 boards define `HAL_DISABLE_DCACHE` (waf `chibios.py`); `board.c` turns the D-cache off after clock setup, as on H7.
+- MPU (ArduPilot `board.c`, `stm32n6_mpu_init()`): clears all regions, loads the ALT port's MAIR values, region 5 = AHBSRAM non-cacheable (attribute 2) and execute-never, enabled with PRIVDEFENA so the default map covers the rest (peripherals Device-nGnRE, XN; PM 4.2.5 Table 23). The null guard and `MemProtect.cpp` are still to port.
 
 ## Startup and linker
 
-- `crt0_v8m-ml.S` lacks the `CRT0_INIT_RAMFUNCS` block of `crt0_v7m.S`.
+- `crt0_v8m-ml.S` lacks the `CRT0_INIT_RAMFUNCS` block of `crt0_v7m.S`; not needed: ArduPilot copies ITCM code through crt1's `__init_ram_areas()` (`CRT0_AREAS_NUMBER 2`), which `crt0_v8m-ml.S` calls, as H7 does.
 - New `cmparams.h`: `CORTEX_MODEL 55`, 4 priority bits, `CORTEX_NUM_VECTORS 200` (196 IRQs rounded to 8).
 - `HC/common_extf*.ld` name `*crt0_v7m.o`; `HC/common.ld` aligns stacks to 8, the port wants 32.
 - `system.cpp:353-373` DFU jump addresses are H7/F4 ROM addresses.

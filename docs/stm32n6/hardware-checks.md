@@ -27,7 +27,7 @@ Everything here is unverified until run on a Nucleo-N657X0-Q. Add a line when a 
 ## Phase 2 (DMA, MPU, caches)
 
 - [ ] GPDMA and HPDMA move data into AXISRAM with RIF set (silent drop otherwise).
-- [ ] Which RAMs each DMA reaches (not stated in RM).
+- [ ] Which RAMs each DMA reaches (no table in the RM; reading of RM 2.1.2 Figure 1 in memory-security.md).
 - [ ] Non-cacheable MPU region behaves with D-cache on.
 
 ## Phase 3 onwards
@@ -43,3 +43,19 @@ Everything here is unverified until run on a Nucleo-N657X0-Q. Add a line when a 
 - [ ] Flash reads `C2 80 3A`, and CR2 0x40000000 shows the default-mode OTP bits unburned (powers up in 1-line).
 - [ ] Highest XSPI 1-line clock without the HSLV fuse; 2 MB copy time.
 - [ ] Boot ROM loads an unsigned (`-nk`) FSBL from flash.
+
+## Phase 3 memory (TCM, caches, MPU)
+
+- [ ] `SYSCFG_CM55TCMCR` (0x56008008) reads 0x00000087 in dev boot after power-on, i.e. the boot ROM has not written it, and is writable then (with `RCC_APB4ENSR2` bit 0 set first).
+- [ ] Writing 0x99 then a system reset (`-rst`) gives ITCMCR.SZ 0x9 and DTCMCR.SZ 0x9 (0xE001E010/14), FLEXRAM gone, and 256 KB at 0x10000000 and 0x30000000. Then a second write is ignored, and the loader stops with "power-cycle the board".
+- [ ] Which resets keep the split: NRST, software, watchdog (expected: all); a VDD power cycle with VBAT kept (the register is reset by the VSW domain's power-on reset only, RM 14.5.1).
+- [ ] ITCMCR.EN and DTCMCR.EN at reset in dev boot and flash boot (INITTCMEN pin, PM0273 6.8.5); the app sets them anyway.
+- [ ] Extended TCM (above 64/128 KB) works at 600 MHz with the wait-state disable bits left clear (DS14791 Table 25).
+- [ ] An image linked for another split stops in `stm32n6_tcm_check()` (debugger shows the PC there) instead of crashing in the ITCM copy.
+- [ ] Interrupts run from ITCM: the copy at 0x10000400 matches the image, and the I-cache is coherent after it.
+- [ ] Null pointer writes: 0x0 is the ITCM's non-secure alias; does a secure write to 0x0 reach ITCM (it would corrupt nothing, as code starts at +1 KB, but no fault either)?
+- [ ] D-cache on: DMA through AHBSRAM (MPU region 5, non-cacheable) and through cacheable AXISRAM with bouncebuffer cache maintenance; DMA3 link lists at 0x38000000 are read correctly.
+- [ ] GPDMA1 reach to DTCM and ITCM (RM shows only HPDMA1's AXI port and the NPU; TCM is not flagged DMA-capable until this is known).
+- [ ] AHBSRAM's 31 KB is enough for the DMA heap once SPI, I2C, UART and SD use DMA (H7 has 64 KB SRAM4 + SRAM1-3); otherwise mark AXISRAM non-cacheable windows too.
+- [ ] `--debug` build: D-cache off and debugger memory views correct (ES_17).
+- [ ] Measure for the TCM decision: CPU load and loop time at 64/128 and 256/256, and with more hot code in ITCM.
