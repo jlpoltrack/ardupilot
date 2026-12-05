@@ -6,7 +6,7 @@
 
 `MCU <series> <type>` loads `STM32<type>.py` by name (`:152-161`). Series checks to extend:
 
-- `:168` F1 pin types; `:179` I2C DMA exclusion; `:763, 797` FDCAN (`STM32H7`/`STM32G4`).
+- `:168` F1 pin types; `:179` I2C DMA exclusion; `:763, 797` FDCAN (`STM32H7`/`STM32G4`; N6 added in Phase 5).
 - `:836-886` `get_flash_pages_sizes()` raises for unknown series. No internal flash: use a small `FLASH_SIZE_KB` placeholder as H750 boards do.
 - `:960-963` SDMMC; `:1109` HW RNG.
 - `:1274-1322` CPU flags; only `ARM_MATH_CM4/CM7`.
@@ -63,7 +63,13 @@ Hooks the copter build for `Nucleo-N657X0-Q` uses. Everything is keyed on the MC
   - `AnalogIn.cpp`: N6 branch for CFGR1 (`ADC_CFGR1_CONT_ENABLED | ADC_CFGR1_RES_12BITS`), and the H7 channel loop (PCSEL, SMPR, SQR) with sample time 1499.5. `stm32n6_mcuconf.h`: ADC kernel clock, ADC1 on when hwdef.h defines `HAL_ANALOG_PINS`, else `HAL_USE_ADC FALSE`. The generator's ADC1 pin parsing needed no change (`ADC1_map` already in `STM32N657xx.py`).
   - `Tools/AP_Bootloader/board_types.txt`: `AP_HW_NUCLEO_N657X0Q 1178`, used by the Nucleo hwdef.
   - Not done: `HAL_WITH_MCU_MONITORING` (MCU temperature and VREFINT, H7 ADC3 only).
-- Not done, no driver in the N6 platform yet: the FDCAN, XSPI, SDMMC and USB hooks listed above.
+- USB and FDCAN (2026-12-05, details in peripherals.md):
+  - `chibios_hwdef.py`: new hwdef keyword `USB_OTG1 1` (`setup_usb_otg1_without_pins()`, called in `run()` before the mass-storage setup). The N6 OTG1 pins are the PHY's own, not GPIOs, so there are no `OTG1_DM/DP` pin lines; the keyword adds an empty `OTG1` entry to `bytype`, which is all the USB code reads (`'OTG1' in self.bytype` for the `STM32_USB_USE_OTG1`/`HAL_USE_USB` defines and mass storage, `have_type_prefix('OTG')` for the USB IDs, `SERIAL_ORDER OTG1` for SDU1). Only an MCU file with `USB_OTG1_DEDICATED_PINS` accepts it. USB mass storage stays off (F4/F7/H7 only).
+  - `chibios_hwdef.py` FDCAN hooks (`:785`, `:819`): N6 takes the `FDCAN` base prefix and the H7 default `HAL_CANFD_SUPPORTED 4`.
+  - `STM32N657xx.py`: `FDCANx_RX/TX` alternate functions renamed `CANx_RX/TX` (the labels hwdef.dat uses, as H7/G4 files do); `('STM32_FDCANCLK', 80000000)` in `EXPECTED_CLOCKS`, checked by `system.cpp`.
+  - `CANFDIface.cpp`, `CANIface.h`, `CanIface.cpp`: `STM32N6XX` in the FDCAN/bxCAN selection, `STM32N6` with H7 for message RAM and RXESC, an N6 RCC branch, `MESSAGE_RAM_END_ADDR` relative to `SRAMCAN_BASE`, `FDCAN_ILS_BOE` from the N6 name `FDCAN_ILS_BOL`.
+  - `stm32n6_mcuconf.h`: IC19 and FDCANSEL, USB section (OTG1 from hwdef.h).
+- Not done, no driver in the N6 platform yet: the XSPI and SDMMC hooks listed above.
 
 ## Bootloader (`Tools/AP_Bootloader/`)
 

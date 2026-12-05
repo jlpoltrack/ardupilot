@@ -49,6 +49,7 @@ The HSE rows are derived, not from ST code.
 - Kernel clocks: CCIPR13/14 USARTs (0 pclk, 1 per_ck, 2 IC9, 3 IC14, 4 LSE, 5 MSI, 6 HSI), CCIPR9 SPI, CCIPR4 I2C, CCIPR8 SDMMC, CCIPR3 FDCAN, CCIPR6 XSPI and USB PHY (default hse_div2), CCIPR1 ADC, CCIPR12 LPTIM.
 - Timers: no x2 rule. Kernel clock = sys_bus_ck / TIMPRE (1, 2, 4, 8) for all APB1/APB2 timers; 400 MHz at TIMPRE /1.
 - Both sources must be running during a clock-mux switch (ES_29).
+- In use (Phase 5): IC19 = PLL1 / 15 = 80 MHz for FDCAN (IC19CFGR written whole, IC19SEL resets to PLL4; enabled with IC1/2/6/11, then CCIPR3 FDCANSEL = 2). USB PHY reference: CCIPR6 OTGPHY1SEL = 0, OTGPHY1CKREFSEL = 1, `RCC_HSECFGR.HSEDIV2SEL` = 1 (hse_div2_osc_ck = HSE / 2 = 24 MHz), set by the USB driver at start and undone at stop. `PWR_SVMCR3.USB33SV` set by the USB driver too.
 
 ## Sleep and debug
 
@@ -63,7 +64,7 @@ Two clock switches fed by IC dividers; PLL has no P/Q/R; set/clear aliases; one-
 
 ## Errata
 
-ES_1 (PPRE stuck), ES_7 (VENC needs APB5 in BUSENR), ES_20 (no backup-domain reset with SMPS), ES_24, ES_26, ES_28, ES_29, ES_30, ES_31 (RTCPRE divides by (v+1)^2), ES_33, ES_35 (PVM not operational on VDDIO2-5, USB33, VDDCORE), LPTIM1_ES_1.
+ES_1 (PPRE stuck), ES_7 (VENC needs APB5 in BUSENR), ES_20 (no backup-domain reset with SMPS), ES_24, ES_26, ES_28 (CCIPR clock switches, among them USART1SEL and OTGPHY1CKREFSEL, must be at reset values before a software reset), ES_29, ES_30, ES_31 (RTCPRE divides by (v+1)^2), ES_33, ES_35 (PVM not operational on VDDIO2-5, USB33, VDDCORE), LPTIM1_ES_1.
 
 ## Unresolved
 

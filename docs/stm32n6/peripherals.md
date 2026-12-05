@@ -11,9 +11,9 @@
 | I2C (63) | I2Cv4 (H5) | identical | Done: N6 TIMINGR in `AP/I2CDevice.cpp`, see [SPI and I2C](#spi-and-i2c). I3C not needed. |
 | TIM1-18 (53-57) | TIMv1 | minor | New layout (CCR5 0x48, DCR 0x3DC, DMAR 0x3E0), now selected for G4 and N6 at `stm32_tim.h:518` (Phase 1). DCR.DBSS must name the burst trigger. TIM18 does exist (IRQ and enable bits in the device header), not yet in the registry. TIM3 is 16-bit (RM Table 502); system tick uses TIM2. TIM9-14 have no DMA: PWM only. |
 | GPDMA1 (19), HPDMA1 (18) | DMA3v1 (H5) | GPDMA minor, HPDMA adds registers | See below. |
-| USB OTG HS (73), USBPHYC (74) | OTGv1 | core identical, PHY glue new | No PHYSEL, different GCCFG, VBUS valid via GOTGCTL overrides (ES_4: VBUS sense unusable), USBPHYC_CR.FSEL. Two instances. |
+| USB OTG HS (73), USBPHYC (74) | OTGv1 | core identical, PHY glue new | Done for OTG1 at full speed: see [USB and FDCAN](#usb-and-fdcan). No PHYSEL, different GCCFG, VBUS valid forced (ES_4: VBUS sense unusable), USBPHYC_CR.FSEL. Two instances; OTG2 not supported. |
 | SDMMC (30) | SDMMCv2 (H5) | identical | Family guard `hal_sdc_lld.c:45`. Internal IDMA, no GPDMA channel. |
-| FDCAN (71) | ArduPilot `AP/CANFDIface.cpp` (H7 path) | identical to H7 | Guards `defined(STM32H7)` at :52, 66, 588; RCC at :474-481; 80 MHz assert :93; message RAM 0x5000C000 secure. |
+| FDCAN (71) | ArduPilot `AP/CANFDIface.cpp` (H7 path) | identical to H7 | Done: see [USB and FDCAN](#usb-and-fdcan). Kernel clock IC19 80 MHz; message RAM 0x5000C000 secure. |
 | ADC (32) | platform-local, from ADCv7 (U3) | moderate | Done: see [ADC, RNG, RTC backup registers](#adc-rng-rtc-backup-registers). No ADVREGEN, software calibration, one IRQ for ADC1/2, no PRESC/TSEN in CCR, 12-bit. MCU temperature via DTS (ch33), not done. |
 | RTC (61) | RTCv3 (H5) | identical by offsets | ArduPilot uses only the backup registers, in TAMP: done, see [ADC, RNG, RTC backup registers](#adc-rng-rtc-backup-registers). |
 | IWDG (59) | ArduPilot `watchdog.c` | identical core | Base address table, reset cause. |
@@ -103,6 +103,45 @@ Done 2026-12-05 (ChibiOS `3bdff5260`; ArduPilot `AP_HAL_ChibiOS:`, `AP_Bootloade
 - **Configuration C of RM0486 Table 398**: NISTC 0, RNG_CONFIG1 0x0F, CLKDIV 0, RNG_CONFIG2 0, RNG_CONFIG3 0xD, HTCR 0x0000AAC7 (RNG_CR bits 0x00F00D00). The table was validated with rng_clk at 64 MHz and clock error detection on (47.6.2), so CLKDIV stays 0. Configuration A (the NIST SP800-90B certified one) needs ST AN4230 for its values; the RM export lost its CONFIG3 value.
 - Sequence (47.3.4, 47.3.5, 47.7.1, 47.7.5): `CR = CONDRST | config`, `HTCR = 0xAAC7`, `CR = config | RNGEN`. Config bits and HTCR are taken only while CONDRST is set. No interrupt enable (H7 sets IE without a handler). ES0620 ES_34 is documentation only (the boot ROM's HTCR value 6 is 0xAAC7).
 - `chibios_hwdef.py` sets `HAL_USE_HW_RNG TRUE` for N6 as for H7. `stm32_rand_generate*` in `stm32_util.c` (SEIS/CEIS, DRDY) work unchanged.
+
+## USB and FDCAN
+
+Done 2026-12-05 (ChibiOS `c24bd5923`, `263e72a0f`, `002d66c47`; ArduPilot `AP_HAL_ChibiOS:`, `modules:` and `hwdef:` commits after `6e03040af5`; builds and links only, nothing run). Board checks in hardware-checks.md.
+
+### USB OTG1 (ChibiOS `LLD/OTGv1`, `STM32N6XX` branch)
+
+- **Full speed first, high speed later** (owner, 2026-12-05): the HS core runs at full speed over its embedded HS PHY, `DCFG.DSPD = 01`. High speed would need `DSPD = 00`, `TRDT` for HS, endpoint sizes and descriptors for 512-byte bulk packets, and ArduPilot's `usbcfg` to report HS; to be done once FS works on the board. No OTG internal DMA (as every ArduPilot board). OTG2 is not supported (`#error`).
+- **Bring-up in `usb_lld_start`**, the RM0486 72.2.2 reset sequence in the order of ST's `STM32CubeN6` USB examples (`RESET_USB_MACRO`, `cdc_usb_otg.c`):
+  1. `RCC_CCIPR6`: OTGPHY1SEL = 00, OTGPHY1CKREFSEL = 1 (PHY reference from hse_div2_osc_ck, RM0486 14.10.55). Both sources come from the running HSE (ES_29).
+  2. `PWR_SVMCR3.USB33SV` = 1. USB33RDY is not waited for: ES_35 says the USB33 monitor does not work; ST's `HAL_PWREx_EnableVddUSB` only sets the bit too.
+  3. OTG1EN and OTGPHY1EN in AHB5ENR with their LPEN bits (clocks kept in CSleep, so WFI in idle does not stop USB).
+  4. OTG1RST, OTGPHY1RST and OTG1PHYCTLRST asserted (AHB5RSTSR).
+  5. `RCC_HSECFGR.HSEDIV2SEL` = 1: hse_div2_osc_ck = 48 MHz / 2 = 24 MHz (RM0486 14.10.14).
+  6. OTG1PHYCTLRST released, 1 ms.
+  7. `USBPHYC_CR.FSEL` = 010 (24 MHz), read-modify-write. The CMSIS `USB_USBPHYC_CR_FSEL_2` is wrong (0x3 << 4), so the driver writes `2U << FSEL_Pos`.
+  8. OTGPHY1RST released, 1 ms (RM: at least 50 µs for the PHY PLL).
+  9. OTG1RST released.
+- The core is then set up as for other families, with these N6 differences: `GUSBCFG` without PHYSEL (bit 6 reserved on this core), `GCCFG` = VBVALEXTOEN | VBVALOVAL (bits 24, 23: RM0486 73.14.18 calls bit 24 VBVALOVEN and says the override is always active on this device) plus the shared `GOTGCTL` BVALOEN | BVALOVAL, so the B-session is forced valid (ES_4). The H7 `rccDisableUSB2_HSULPI()` WFI patch is not used.
+- **TRDT 9 at full speed too**: RM0486 Table 745 gives 9 as the minimum for AHB ≥ 30 MHz (HCLK is 200 MHz). ST's HAL (`USB_SetTurnaroundTime`) uses 6 in FS for hclk ≥ 32 MHz; the RM value is kept, the slower setting.
+- **Core reset with bounded waits** on N6 (`halRegWaitAllSet32X`/`AllClear32X`, 10 ms each): `GRSTCTL.CSRST` only clears with the PHY's 60 MHz clock running, so a PHY that does not lock leaves USB down instead of hanging `usbStart`. The other families keep the unbounded loops. RM0486 73.14.5 also has `CSRSTDONE` (bit 29, "cleared by the application along with CSRST"); ST's HAL polls CSRST only, as this driver does.
+- `usbStart` runs `usb_lld_start` locked: the 2 ms of PHY delays run with interrupts off, once at boot.
+- **`usb_lld_stop`** asserts the three resets, stops the clocks, and puts OTGPHY1CKREFSEL, HSEDIV2SEL and USB33SV back to reset values. OTGPHY1CKREFSEL is in the ES_28 list (must be at its reset value before a software reset). ArduPilot's `Scheduler::reboot` does not call `usbStop`, so on a reboot the bit is still 1: the general ES_28 restore before every software reset (Phase 4, with USART1SEL, which is already non-default) must include it.
+- Registry: 8 endpoints besides EP0 and 1024 words of FIFO RAM (RM0486 Table 736: 9 bidirectional endpoints, 4 KB). `STM32_OTG1_FIFO_MEM_SIZE`/`STM32_OTG2_FIFO_MEM_SIZE` became defaults a registry can override. `OTG_FS_ADDR` = `USB1_OTG_HS_BASE` (0x58040000 secure); USBPHYC at 0x5803FC00. IRQ 177, `Vector304`, priority 14 as on H7.
+- RIFSC left at reset, as for UART, SPI and I2C: the secure CPU reaches OTG1 and the USBPHYC registers through the secure aliases.
+- Other families: `testhal/STM32/multi/USB_CDC` for F407, F746, H743 and H723 link to the same image before and after (only the `__TIME__` strings differ).
+- ArduPilot: hwdef keyword `USB_OTG1 1` (the OTG1 pins are dedicated, not GPIOs; MCU file flag `USB_OTG1_DEDICATED_PINS`), see ardupilot-hooks.md. `stm32n6_mcuconf.h` has the USB settings.
+- Nucleo USB-C (CN8): TCPP03-M20 left with EN low (PA7 not driven, no UCPD): dead-battery mode, Rd on CC, so a host sees a sink and supplies VBUS (DS13618 6.2, Tables 11-12).
+
+### FDCAN (ArduPilot `CANFDIface.cpp`)
+
+- **Kernel clock IC19 = PLL1 / 15 = 80 MHz** (ChibiOS `STM32_IC19_DIV`, `STM32_FDCANSEL_IC19`; RM0486 14.10.45, 14.10.52). 80 MHz is what `CANFDIface.cpp` asserts and what H7 and G4 run. IC19SEL resets to PLL4, so the whole IC19CFGR is written; IC19 is enabled with IC1/2/6/11 before the CCIPR3 switch (ES_29). Limit 150 MHz, checked at build time; `HAL_EXPECTED_STM32_FDCANCLK` 80 MHz checked in `system.cpp`.
+- Register map and message RAM as H7 (RXESC, TXESC, configurable start addresses), so N6 takes the H7 path: 78 filter, 108 RX FIFO0 and 126 TX FIFO words per interface. `MESSAGE_RAM_END_ADDR` is now `SRAMCAN_BASE + 0x9FC` (H7 value unchanged at 0x4000B5FC): two interfaces fit, a third would need a larger limit (the N6 SRAMCAN is 10 KB like H7's).
+- Clock and reset through `RCC_APB1ENR2.FDCANEN`/`RCC_APB1RSTR2.FDCANRST` (ChibiOS `rccEnableAPB1H`, with the sleep clock); no separate message RAM enable exists. The N6 header calls ILS bit 25 `FDCAN_ILS_BOL` (H7: `BOE`).
+- IRQs: FDCAN1 IT0/IT1 180/181 (`Vector310/314`), FDCAN2 182/183 (`Vector318/31C`), FDCAN3 184/185 (`Vector320/324`), priority `CORTEX_MAX_KERNEL_PRIORITY` as on H7. FDCAN3's handlers were never mapped to their vectors on any family (G4-ESC's FDCAN3 had no interrupt): fixed in its own commit, to offer upstream.
+- CAN FD: `HAL_CANFD_SUPPORTED` 4 by default, as H7.
+- ES0620 FDCAN items do not apply to this driver: ES_3 needs edge filtering (CCCR.EFBI, left 0), ES_4 needs dedicated Tx buffers next to the FIFO (TXBC.NDTB is 0), ES_5 needs DAR mode (not used).
+- Nucleo: FDCAN1 RX PD0 (Arduino D2), TX PH2 (Morpho), AF6, as ST's FDCAN example; not PA11/PA12 (PA11 is UCPD1_VSENSE). The board has no transceiver.
+- DMA: neither uses a DMA channel (OTG FIFOs by the CPU, FDCAN through its message RAM); the Nucleo's GPDMA1 list above is unchanged.
 
 ## Order of work (smallest first)
 

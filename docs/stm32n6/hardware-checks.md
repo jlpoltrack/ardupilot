@@ -84,3 +84,18 @@ Values and sources in peripherals.md (ADC, RNG, RTC backup registers).
 - [ ] ADC start: `adcStart` returns, `ADC1->CALFACT` holds a small non-zero factor (CALADDOS bit 31 usually 0), `ADC1->CR` shows ADEN with ADCAL clear, and the conversions keep running (DMA GPDMA1 ch 1, circular).
 - [ ] ADC readings: a known voltage (0, 1.0 and 3.0 V from a supply, through a resistor) on A0 and A1 reads within 2 % as `BATT_VOLTAGE` and `BATT_CURRENT`. This checks the 1.84 scale (divider and follower gain read from the schematic text) and VREF+ = 1.8 V. With the pins open, note the reading (the follower should pull to a defined level).
 - [ ] ADC kernel clock: `RCC_CCIPR1` ADC12SEL 5 and ADCPRE 1 (32 MHz); conversion rate matches 47 µs per channel.
+
+## Phase 5 (USB, FDCAN)
+
+Values and sources in peripherals.md (USB and FDCAN).
+
+- [ ] PHY lock and core reset: after `usbStart`, `RCC_CCIPR6` shows OTGPHY1CKREFSEL 1, `RCC_HSECFGR.HSEDIV2SEL` 1, `USBPHYC_CR` (0x5803FC00) FSEL 010, the three AHB5 resets released, and `GRSTCTL` (0x58040010) with CSRST clear and AHBIDL set; the bounded waits did not time out (break on their `return`). Also read `GRSTCTL.CSRSTDONE` (bit 29): if it stays set, check whether it must be cleared by hand (RM0486 73.14.5).
+- [ ] Enumeration on a PC through CN8 with the TCPP03 untouched (PA7 low): the PC supplies VBUS, the device enumerates at full speed as a CDC ACM port with ArduPilot's VID/PID, and MAVLink runs on it as SERIAL0. Check `DSTS.ENUMSPD` is 01 (FS on the HS PHY) and `GUSBCFG.TRDT` 9 after ENUMDNE; long transfers (log download, parameter fetch) show no data loss with TRDT 9.
+- [ ] VBUS forced valid (ES_4): unplug and replug the cable; the device re-enumerates without a reboot (no VBUS sensing: watch for a stuck session after unplug).
+- [ ] Secure access with RIFSC at reset values: the secure CPU reads and writes OTG1 (0x58040000) and USBPHYC through the secure aliases, and the OTG core's FIFO accesses work (no silent drops).
+- [ ] OTG during WFI: with idle WFI on, USB keeps working (OTG1LPEN and OTGPHY1LPEN set in `RCC_AHB5LPENR`).
+- [ ] Reboot after USB use: a reboot from the GCS while USB is connected (ArduPilot does not stop USB, OTGPHY1CKREFSEL is still 1) boots again through the boot ROM (ES_28); repeat ten times, in dev boot and later flash boot. If it fails, the Phase 4 ES_28 restore must cover OTGPHY1CKREFSEL.
+- [ ] USB33SV: `PWR_SVMCR3` bit 10 set after `usbStart`; ES_35 says USB33RDY may not reflect the supply, note its value.
+- [ ] FDCAN kernel clock: `RCC_IC19CFGR` reads IC19SEL 0 (PLL1) and IC19INT 14, `RCC_DIVENR.IC19EN` 1, `RCC_CCIPR3.FDCANSEL` 2; bit timing at 1 Mbit/s matches 80 MHz (scope on PH2, or a second node).
+- [ ] FDCAN1 without a transceiver: set `CCCR.TEST` and `TEST.LBCK` (internal loopback, with `CCCR.MON` for no TX pin activity) from a debugger or a test build; a frame sent is received in RX FIFO0, and the IT0/IT1 interrupts (`Vector310/314`) fire.
+- [ ] FDCAN1 on a bus: a transceiver on PD0 (RX, Arduino D2) and PH2 (TX, Morpho) with a DroneCAN node: node seen, CAN FD frames at the default bitrates.
