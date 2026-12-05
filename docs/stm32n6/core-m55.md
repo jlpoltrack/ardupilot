@@ -49,6 +49,7 @@ FPDSCR resets to 0x00040000 (LTPSIZE = 4, no tail predication; PM 6.12.2, 6.12.6
 
 ## Startup and linker
 
+- New crt0 option `CRT0_TCM_ENABLE` (default off, ChibiOS `f3e996e32`): sets ITCMCR.EN and DTCMCR.EN first thing in `_crt0_entry`, for stacks in TCM when the SoC's INITTCMEN reset value is unknown (PM 6.8.5). `startup_stm32n6xx.mk` turns it on; the QEMU AN547 demo leaves it off.
 - `crt0_v8m-ml.S` lacks the `CRT0_INIT_RAMFUNCS` block of `crt0_v7m.S`; not needed: ArduPilot copies ITCM code through crt1's `__init_ram_areas()` (`CRT0_AREAS_NUMBER 2`), which `crt0_v8m-ml.S` calls, as H7 does.
 - New `cmparams.h`: `CORTEX_MODEL 55`, 4 priority bits, `CORTEX_NUM_VECTORS 200` (196 IRQs rounded to 8).
 - `HC/common_extf*.ld` name `*crt0_v7m.o`; `HC/common.ld` aligns stacks to 8, the port wants 32.

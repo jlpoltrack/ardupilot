@@ -49,7 +49,8 @@ Everything here is unverified until run on a Nucleo-N657X0-Q. Add a line when a 
 - [ ] `SYSCFG_CM55TCMCR` (0x56008008) reads 0x00000087 in dev boot after power-on, i.e. the boot ROM has not written it, and is writable then (with `RCC_APB4ENSR2` bit 0 set first).
 - [ ] Writing 0x99 then a system reset (`-rst`) gives ITCMCR.SZ 0x9 and DTCMCR.SZ 0x9 (0xE001E010/14), FLEXRAM gone, and 256 KB at 0x10000000 and 0x30000000. Then a second write is ignored, and the loader stops with "power-cycle the board".
 - [ ] Which resets keep the split: NRST, software, watchdog (expected: all); a VDD power cycle with VBAT kept (the register is reset by the VSW domain's power-on reset only, RM 14.5.1).
-- [ ] ITCMCR.EN and DTCMCR.EN at reset in dev boot and flash boot (INITTCMEN pin, PM0273 6.8.5); the app sets them anyway.
+- [ ] ITCMCR.EN and DTCMCR.EN at reset in dev boot and flash boot (INITTCMEN pin, PM0273 6.8.5; not documented for the N6). crt0 sets them before any stack use (`CRT0_TCM_ENABLE`), so this only tells whether that was needed. Also: what a CPU access to 0x30000000 does with DTCMCR.EN 0 (M-AXI: loops back to the TCM, or bus error?).
+- [ ] Debugger start (`-g`) with the initial MSP in DTCM (vector 0 = 0x30000600): loading MSP touches no memory, and crt0 enables the TCMs before the first push, so this only matters if a fault hits in the first instructions (its stacking would go to a possibly disabled DTCM: lockup, not a clean fault). Check `-g` starts at `Reset_Handler` from vector 1, not at 0x34200000 itself, and that halting there shows DTCMCR.EN.
 - [ ] Extended TCM (above 64/128 KB) works at 600 MHz with the wait-state disable bits left clear (DS14791 Table 25).
 - [ ] An image linked for another split stops in `stm32n6_tcm_check()` (debugger shows the PC there) instead of crashing in the ITCM copy.
 - [ ] Interrupts run from ITCM: the copy at 0x10000400 matches the image, and the I-cache is coherent after it.
