@@ -11,6 +11,7 @@ Kept in `vendor/` at the repo root, excluded locally via `.git/info/exclude` (co
 | `vendor/pm0273-cortex-m55/` | PM0273 STM32 Cortex-M55 programming manual | PDF + `pm0273.txt` |
 | `vendor/um3417-nucleo-n657x0-q/` | UM3417 Nucleo-N657X0-Q user manual, MB1940 schematic | PDF + `.txt` |
 | `vendor/mx25um51245g-nor/` | Macronix MX25UM51245G 1.8 V 512 Mb octal NOR datasheet v1.6 (Nucleo flash) | PDF + `mx25um51245g.txt` |
+| `vendor/tcpp03-m20/` | ST DS13618 Rev 5, TCPP03-M20 USB-C port protection (Nucleo CN8): EN low = dead-battery sink, VBUS passed, no PD needed (6.2, Tables 11-12) | PDF + `tcpp03-m20.txt` |
 
 ST's Markdown exports say the PDF is authoritative. Cited but not fetched: AN5967 (hardware design, for a custom board), AN4879 (USB hardware), AN5275 (boot ROM protocol), AN2867 (oscillators).
 
