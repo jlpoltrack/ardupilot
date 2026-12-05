@@ -17,7 +17,8 @@ RM = RM0486. Secure alias = non-secure alias + 0x10000000.
 | AHBSRAM1/2 | 0x28000000, 0x28004000 | 16 KB each | on |
 | BKPSRAM | 0x2C000000 | 8 KB | on |
 
-- TCM split is set once per reset in SYSCFG_CM55TCMCR (reset 0x87: ITCM 64 KB, DTCM 128 KB).
+- TCM split is set once per reset in SYSCFG_CM55TCMCR (reset 0x87: ITCM 64 KB, DTCM 128 KB). Options: ITCM 64/128/256 KB, DTCM 128/256 KB, the extra taken from FLEXRAM (RM 10 Table 36: ITCM +64 or +192 KB, DTCM +128 KB); a reboot is needed to change it, and the extended part has a wait state unless ITCMWSDISABLE/DTCMWSDISABLE are set. Baseline equals H743 (ITCM 64, DTCM 128); growing ITCM resembles H723/H730's option-byte TCM sharing.
+- TCM plan (proposed 2026-12-05): reset split first. ITCM: interrupt handlers (`PORT_IRQ_ATTRIBUTES` = `__FASTRAMFUNC__`) and hot code picked from CPU measurements, copied at startup (needs the `CRT0_INIT_RAMFUNCS` block in `crt0_v8m-ml.S`). DTCM: stacks and ArduPilot's fast heap (flag 2), not DMA buffers until GPDMA reach to TCM is known. Grow to ITCM 128/DTCM 256 if measurements justify it; FLEXRAM's 400 KB is otherwise plain RAM.
 - AXISRAM3-6: clear RAMCFG_AXISRAMxCR.SRAMSD, read back, then set the RCC_MEMENR bit. Clocked by sysd (IC11).
 - ECC only on TCM and BKPSRAM. AXISRAM1/2 are erased by hardware on reset.
 - An access to a peripheral or RAM with its clock off freezes the system (RCC 14.6.9).
