@@ -158,6 +158,14 @@
 #endif
 #define HAL_USE_QUADSPI (HAL_USE_QUADSPI1 || HAL_USE_QUADSPI2)
 #define HAL_USE_OCTOSPI (HAL_USE_OCTOSPI1 || HAL_USE_OCTOSPI2)
+// XSPI (STM32N6), the ChibiOS XSPIv1 driver
+#if (defined(STM32_WSPI_USE_XSPI1) && STM32_WSPI_USE_XSPI1) || \
+    (defined(STM32_WSPI_USE_XSPI2) && STM32_WSPI_USE_XSPI2) || \
+    (defined(STM32_WSPI_USE_XSPI3) && STM32_WSPI_USE_XSPI3)
+#define HAL_USE_XSPI TRUE
+#else
+#define HAL_USE_XSPI FALSE
+#endif
 
 #ifndef HAL_INS_RATE_LOOP
 #if defined(STM32H7) || defined(STM32F7) || (defined(STM32F4) \

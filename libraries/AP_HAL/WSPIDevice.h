@@ -78,7 +78,7 @@ constexpr uint32_t CFG_DATA_MODE_FOUR_LINES =  (3LU << 24LU);
 constexpr uint32_t CFG_DATA_DDR             =  (1LU << 31LU);
 
 constexpr uint32_t CFG_SIOO                 =  (1LU << 28LU);
-#else   // OCTOSPI
+#else   // OCTOSPI, and XSPI which has the same CCR layout
 constexpr uint32_t CFG_CMD_MODE_MASK        =   (7LU << 0LU);
 constexpr uint32_t CFG_CMD_MODE_NONE        =   (0LU << 0LU);
 constexpr uint32_t CFG_CMD_MODE_ONE_LINE    =   (1LU << 0LU);
@@ -127,7 +127,12 @@ constexpr uint32_t CFG_DATA_MODE_EIGHT_LINES=  (4LU << 24LU);
 
 constexpr uint32_t CFG_DATA_DDR             =  (1LU << 27LU);
 
+#if HAL_USE_XSPI
+// the XSPI has no send-instruction-only-once mode (RM0486 28.7.14)
+constexpr uint32_t CFG_SIOO                 =  0LU;
+#else
 constexpr uint32_t CFG_SIOO                 =  (1LU << 31LU);
+#endif
 #endif // HAL_USE_QUADSPI
 }
 #endif //#if HAL_USE_WSPI_DEFAULT_CFG
