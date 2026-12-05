@@ -53,33 +53,10 @@ static uint32_t source_width_log2(uint32_t mode)
     return (mode & STM32_DMA_CR_PSIZE_MASK) >> STM32_DMA_CR_PSIZE_POS;
 }
 
-// log2 of the destination data width in bytes
-static uint32_t dest_width_log2(uint32_t mode)
-{
-    if ((mode & STM32_DMA_CR_DIR_MASK) == STM32_DMA_CR_DIR_M2P) {
-        return (mode & STM32_DMA_CR_PSIZE_MASK) >> STM32_DMA_CR_PSIZE_POS;
-    }
-    return (mode & STM32_DMA_CR_MSIZE_MASK) >> STM32_DMA_CR_MSIZE_POS;
-}
-
-/*
-  data items not yet written to the destination. BNDT is the source bytes left
-  to read, FIFOL the destination beats still in the FIFO (RM0486 19.8.8)
- */
+// data items not yet written to the destination, those still in the FIFO included
 static uint16_t items_remaining(const stm32_dma_stream_t *dmastp, const struct stream_state *st)
 {
-    const uint32_t fifol = (dmastp->channel->CSR & DMA_CSR_FIFOL_Msk) >> DMA_CSR_FIFOL_Pos;
-    const uint32_t bytes = dma3ChannelGetTransactionSize(dmastp) + (fifol << dest_width_log2(st->mode));
-    return (uint16_t)(bytes >> source_width_log2(st->mode));
-}
-
-/*
-  request a suspend. EN is written as 0, which is ignored (RM0486 19.8.9), so
-  a channel that completes during this update is not enabled again
- */
-static void suspend_channel(DMA_Channel_TypeDef *chp, uint32_t extra)
-{
-    chp->CCR = (chp->CCR & ~STM32_DMA3_CCR_EN) | STM32_DMA3_CCR_SUSP | extra;
+    return (uint16_t)(dma3ChannelGetPendingSize(dmastp) >> source_width_log2(st->mode));
 }
 
 const stm32_dma_stream_t *dmaStreamAllocI(uint32_t id, uint32_t priority,
@@ -200,7 +177,7 @@ void dmaStreamDisable(const stm32_dma_stream_t *dmastp)
     struct stream_state *st = get_state(dmastp);
 
     // abort sequence of RM0486 19.4.4, as dma3ChannelDisable() but counting the FIFO level
-    suspend_channel(dmastp->channel, 0U);
+    dma3ChannelSuspend(dmastp);
     dma3ChannelWaitIdle(dmastp);
     if (!st->stopped) {
         // TODO(N6): data still in the FIFO is dropped by the reset, check on hardware
@@ -227,9 +204,8 @@ size_t dmaStreamGetTransactionSize(const stm32_dma_stream_t *dmastp)
  */
 void dma3StreamSuspend(const stm32_dma_stream_t *dmastp)
 {
-    DMA_Channel_TypeDef *chp = dmastp->channel;
-    if ((chp->CCR & STM32_DMA3_CCR_EN) != 0U) {
-        suspend_channel(chp, STM32_DMA3_CCR_SUSPIE);
+    if ((dmastp->channel->CCR & STM32_DMA3_CCR_EN) != 0U) {
+        dma3ChannelSuspendNotify(dmastp);
     }
 }
 
