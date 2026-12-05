@@ -59,7 +59,7 @@ Hooks the copter build for `Nucleo-N657X0-Q` uses. Everything is keyed on the MC
   - `stm32n6_mcuconf.h`: kernel clock selection, IRQ and DMA priorities, unused buses off, I2C DMA switch.
 - RTC backup registers, board ID, ADC and RNG (2026-12-05, details in peripherals.md):
   - `stm32_util.c`: `get/set_rtc_backup()` use `TAMP->BKPxR` on N6, after setting `RCC_APB4ENR1.RTCAPBEN`; writes also set `PWR_DBPCR.DBP`. `AP_FASTBOOT_ENABLED 0` removed from the MCU file.
-  - `board.c`: `stm32n6_rng_init()` in `__late_init` (RNG clock, configuration C under CONDRST, HTCR); other MCUs keep the H7 path. `chibios_hwdef.py`: `HAL_USE_HW_RNG TRUE` for `STM32N6` as for `STM32H7` (the `:1109` hook).
+  - `board.c`: `stm32n6_rng_init()` in `__late_init` (RNG clock, configuration C under CONDRST, HTCR; AN4230's N6 values not used, peripherals.md RNG); other MCUs keep the H7 path. `chibios_hwdef.py`: `HAL_USE_HW_RNG TRUE` for `STM32N6` as for `STM32H7` (the `:1109` hook).
   - `AnalogIn.cpp`: N6 branch for CFGR1 (`ADC_CFGR1_CONT_ENABLED | ADC_CFGR1_RES_12BITS`), and the H7 channel loop (PCSEL, SMPR, SQR) with sample time 1499.5. `stm32n6_mcuconf.h`: ADC kernel clock, ADC1 on when hwdef.h defines `HAL_ANALOG_PINS`, else `HAL_USE_ADC FALSE`. The generator's ADC1 pin parsing needed no change (`ADC1_map` already in `STM32N657xx.py`).
   - `Tools/AP_Bootloader/board_types.txt`: `AP_HW_NUCLEO_N657X0Q 1178`, used by the Nucleo hwdef.
   - Not done: `HAL_WITH_MCU_MONITORING` (MCU temperature and VREFINT, H7 ADC3 only).
@@ -69,7 +69,12 @@ Hooks the copter build for `Nucleo-N657X0-Q` uses. Everything is keyed on the MC
   - `STM32N657xx.py`: `FDCANx_RX/TX` alternate functions renamed `CANx_RX/TX` (the labels hwdef.dat uses, as H7/G4 files do); `('STM32_FDCANCLK', 80000000)` in `EXPECTED_CLOCKS`, checked by `system.cpp`.
   - `CANFDIface.cpp`, `CANIface.h`, `CanIface.cpp`: `STM32N6XX` in the FDCAN/bxCAN selection, `STM32N6` with H7 for message RAM and RXESC, an N6 RCC branch, `MESSAGE_RAM_END_ADDR` relative to `SRAMCAN_BASE`, `FDCAN_ILS_BOE` from the N6 name `FDCAN_ILS_BOL`.
   - `stm32n6_mcuconf.h`: IC19 and FDCANSEL, USB section (OTG1 from hwdef.h).
-- Not done, no driver in the N6 platform yet: the XSPI and SDMMC hooks listed above.
+- SDMMC (2026-12-05, details in peripherals.md, SDMMC):
+  - `chibios_hwdef.py`: the DMA peripheral list leaves SDMMC out for `STM32N6` as for `STM32H7` (internal IDMA; the `:960-963` hook, now near `:2922`). `HAL_USE_SDC`, `STM32_SDC_USE_SDMMC2`, `HAL_USE_FATFS` and `USE_FATFS=yes` come from the generic SDMMC/SDMMC2 path, unchanged. Left as they are: `supported_sdc` for crash dump on SD (H7, F7, L4; N6 has no crash dump, CrashCatcher is ARMv7-M) and the USB mass storage `supported_mcu` list (F4, F7, H7).
+  - `sdcard.cpp`: N6 takes the H7 branch (AXI SRAM bounce buffer, `AP_FATFS_MAX_IO_SIZE` then `MIN`). `malloc.c`: `malloc_axi_sram` uses flag 4 on N6; `mem_is_dma_safe` on N6 accepts filesystem buffers only in flag-4 regions with 32-byte aligned address and size (other N6 DMA unchanged). `Util.cpp`: `MEM_FILESYSTEM` from AXI SRAM on N6. `bouncebuffer.c` already had N6 in its H7 cache paths. `CrashDump_SD.cpp` needs nothing: it builds only with `AP_CRASHDUMP_FATFS_ENABLED`, off on N6.
+  - `stm32n6_mcuconf.h`: `STM32_IRQ_SDMMC1/2_PRIORITY` (needed by every N6 build: the platform's ISR file includes the SDMMC handlers), SDC timeouts and options as H7, `STM32_SDC_MAX_CLOCK` 50 MHz.
+  - Board hwdef: SDMMC2 pins plus `FATFS_HAL_DEVICE SDCD2` and `HAL_OS_FATFS_IO 1`, as H7 SDMMC2 boards.
+- Not done, no driver in the N6 platform yet: the XSPI hooks listed above.
 
 ## Bootloader (`Tools/AP_Bootloader/`)
 

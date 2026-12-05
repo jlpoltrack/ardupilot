@@ -80,10 +80,23 @@ Values and sources in peripherals.md (ADC, RNG, RTC backup registers).
 - [ ] Backup registers: write BKP0-19 from ArduPilot, then a software reset and a watchdog reset; the values survive (`TAMP->BKPxR` at 0x56004500 + 4x, secure alias), the watchdog report after the reset shows the saved data, and fast reboot skips the delay.
 - [ ] After a reset `PWR_DBPCR.DBP` reads 0 and is 1 after the first write; `TAMP_SECCFGR.BHKLOCK` (bit 30) is 0 in dev boot and flash boot (else BKP0-7 read 0); `TAMP_SR` shows no tamper flags (with one, all backup registers read 0).
 - [ ] ES0620 ES_20: nothing in ArduPilot or the dev-boot loader sets `RCC_BDCR.VSWRST`.
-- [ ] RNG: `RNG_CR` reads 0x00F00D04 (config C and RNGEN) and `RNG_HTCR` 0x0000AAC7 after `__late_init`; `RNG_SR` has no SECS/CECS; `stm32_rand_generate_blocking()` returns varying values; seeds (e.g. MAVLink signing, `AP_Math::get_random16`) differ between boots.
+- [ ] RNG: `RNG_CR` reads 0x00F00D04 (config C and RNGEN) and `RNG_HTCR` 0x0000AAC7 after `__late_init` (configuration C on purpose: AN4230's N6 values 0x08F00D00/0x6A93 are for a 48 MHz RNG clock, peripherals.md RNG); `RNG_SR` has no SECS/CECS and SEIS/CEIS stay clear over a long run (CED is 0, so clock error detection is on); `stm32_rand_generate_blocking()` returns varying values; seeds (e.g. MAVLink signing, `AP_Math::get_random16`) differ between boots.
 - [ ] ADC start: `adcStart` returns, `ADC1->CALFACT` holds a small non-zero factor (CALADDOS bit 31 usually 0), `ADC1->CR` shows ADEN with ADCAL clear, and the conversions keep running (DMA GPDMA1 ch 1, circular).
 - [ ] ADC readings: a known voltage (0, 1.0 and 3.0 V from a supply, through a resistor) on A0 and A1 reads within 2 % as `BATT_VOLTAGE` and `BATT_CURRENT`. This checks the 1.84 scale (divider and follower gain read from the schematic text) and VREF+ = 1.8 V. With the pins open, note the reading (the follower should pull to a defined level).
 - [ ] ADC kernel clock: `RCC_CCIPR1` ADC12SEL 5 and ADCPRE 1 (32 MHz); conversion rate matches 47 µs per channel.
+
+## Phase 5 (SDMMC)
+
+Values and sources in peripherals.md (SDMMC). Needs a 3.3 V microSD breakout on Morpho CN3 (nucleo.md). Run on a release build (D-cache on), not `--debug`.
+
+- [ ] Supply and pins: CN3 pin 31 (VDDIO5) measures 3.3 V; `PWR_SVMCR2.VDDIO5SV` 1 and `VDDIO5VRSEL` 0; PC2/PC3/PC4/PC5/PC0/PE4 in AF11 with pull-ups on CMD and D0-D3.
+- [ ] Clock and RIF read back after boot: `RCC_CCIPR8.SDMMC2SEL` 0 (HCLK), `RCC_AHB5ENR.SDMMC2EN` 1 once the card is started; RIFSC (secure 0x54024000) `RISC_SECCFGR1` (+0x14) and `RISC_PRIVCFGR1` (+0x34) bit 22 set, `RIMC_ATTR3` (+0xC1C) 0x310.
+- [ ] Card init and speed modes: identification at 400 kHz (`SDMMC2_CLKCR` CLKDIV 250, CK on PC2 by scope), then CLKDIV 4 (25 MHz) or 2 (50 MHz, high speed, for cards that support it); the boot console shows "Successfully mounted SDCard (slowdown=0)". Repeat with an SDHC and an SDXC card. If 50 MHz fails over the breakout wires, note the lowest `BRD_SD_SLOWDOWN` that works.
+- [ ] IDMA with the D-cache on: write a file and read it back (log download from the GCS and compare, or a Lua script that writes, reads and compares patterns), with transfer sizes that are and are not multiples of 32 bytes; no corrupt or stale data. Check the bounce buffer (`SDCD2.bouncebuffer->dma_buf`) is in AXI SRAM (0x34...), not AHBSRAM (0x38...).
+- [ ] RIF with no silent drops: after transfers `SDMMC2_STA.IDMATE` (bit 27) is 0 (the driver does not treat it as an error, so check by hand), IAC (secure 0x54025000) `ISR0-4` (+0x80) show no new flags, and data read from the card is not zero-filled. Optional negative test: clear `RIMC_ATTR3.MSEC` from the debugger and confirm reads come back as zeros or IDMATE, which proves the setting matters.
+- [ ] No card: boot completes without hanging, logging reports no SD card; inserting a card and rebooting mounts it.
+- [ ] Log write throughput: `LOG_BACKEND_TYPE` 1 (file), `LOG_DISARMED` 1, `LOG_FILE_RATEMAX` 0; the `DSF` messages show no dropped blocks (`Dp` 0) and the write rate; record kB/s and compare with an H7 board at the same settings. Also time a large log download over USB.
+- [ ] Interrupt: `Vector2FC` (SDMMC2, IRQ 175) fires during transfers; no spurious SDMMC1 interrupt.
 
 ## Phase 5 (USB, FDCAN)
 
