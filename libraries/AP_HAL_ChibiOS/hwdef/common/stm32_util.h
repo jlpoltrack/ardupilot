@@ -24,6 +24,18 @@
 #define AP_FASTBOOT_ENABLED 1
 #endif
 
+/*
+  TIMx_DCR bits naming the DMA request that starts a DMAR burst: update, or capture/compare
+  ch (0-3). Only N6 timers have this field and it must be set (RM0486 53.6.29)
+ */
+#if defined(STM32N6)
+#define HAL_DMAR_BURST_UPD      STM32_TIM_DCR_DBSS_UPD
+#define HAL_DMAR_BURST_CC(ch)   STM32_TIM_DCR_DBSS(2U + (ch))
+#else
+#define HAL_DMAR_BURST_UPD      0U
+#define HAL_DMAR_BURST_CC(ch)   0U
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif

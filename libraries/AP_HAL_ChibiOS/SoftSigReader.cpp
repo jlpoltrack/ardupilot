@@ -80,7 +80,7 @@ bool SoftSigReader::attach_capture_timer(ICUDriver* icu_drv, icuchannel_t chan, 
     icuStart(_icu_drv, &icucfg);
     //Extended Timer Setup to enable DMA transfer
     //selected offset for TIM_CCR1 and for two words
-    _icu_drv->tim->DCR = STM32_TIM_DCR_DBA(0x0D) | STM32_TIM_DCR_DBL(1);
+    _icu_drv->tim->DCR = STM32_TIM_DCR_DBA(0x0D) | STM32_TIM_DCR_DBL(1) | HAL_DMAR_BURST_CC(chan);
     //Enable DMA
     dmaStreamEnable(dma);
 

@@ -376,7 +376,7 @@ void RCOutput::bdshot_receive_pulses_DMAR(pwm_group* group)
     // setup for transfers. 0x0D is the register
     // address offset of the CCR registers in the timer peripheral
     const uint8_t ccr_ofs = offsetof(stm32_tim_t, CCR)/4 + group->bdshot.telem_tim_ch[curr_ch];
-    group->pwm_drv->tim->DCR = STM32_TIM_DCR_DBA(ccr_ofs) | STM32_TIM_DCR_DBL(0);
+    group->pwm_drv->tim->DCR = STM32_TIM_DCR_DBA(ccr_ofs) | STM32_TIM_DCR_DBL(0) | HAL_DMAR_BURST_CC(group->bdshot.telem_tim_ch[curr_ch]);
 
     // Start Timer
     group->pwm_drv->tim->EGR |= STM32_TIM_EGR_UG;
