@@ -87,6 +87,21 @@
 #define STM32_LPUART1SEL                    STM32_UARTSEL_HSI
 
 /*
+ * I2C and SPI kernel clocks from HSI (64MHz): valid for all instances (PCLK
+ * is above the 133MHz SPI4/5 limit), exact SPI rates, I2C TIMINGR assume it.
+ */
+#define STM32_I2C1SEL                       STM32_I2CSEL_HSI
+#define STM32_I2C2SEL                       STM32_I2CSEL_HSI
+#define STM32_I2C3SEL                       STM32_I2CSEL_HSI
+#define STM32_I2C4SEL                       STM32_I2CSEL_HSI
+#define STM32_SPI1SEL                       STM32_SPISEL_HSI
+#define STM32_SPI2SEL                       STM32_SPISEL_HSI
+#define STM32_SPI3SEL                       STM32_SPISEL_HSI
+#define STM32_SPI4SEL                       STM32_SPISEL_HSI
+#define STM32_SPI5SEL                       STM32_SPISEL_HSI
+#define STM32_SPI6SEL                       STM32_SPISEL_HSI
+
+/*
  * Memory settings, AXISRAM3..6 are off after reset and hold the RAM image.
  */
 #define STM32_AXISRAM3_ENABLED              TRUE
@@ -120,6 +135,18 @@
 #define STM32_IRQ_EXTI13_PRIORITY           6
 #define STM32_IRQ_EXTI14_PRIORITY           6
 #define STM32_IRQ_EXTI15_PRIORITY           6
+
+#define STM32_IRQ_I2C1_PRIORITY             5
+#define STM32_IRQ_I2C2_PRIORITY             5
+#define STM32_IRQ_I2C3_PRIORITY             5
+#define STM32_IRQ_I2C4_PRIORITY             5
+
+#define STM32_IRQ_SPI1_PRIORITY             10
+#define STM32_IRQ_SPI2_PRIORITY             10
+#define STM32_IRQ_SPI3_PRIORITY             10
+#define STM32_IRQ_SPI4_PRIORITY             10
+#define STM32_IRQ_SPI5_PRIORITY             10
+#define STM32_IRQ_SPI6_PRIORITY             10
 
 #define STM32_IRQ_TIM1_UP_PRIORITY          7
 #define STM32_IRQ_TIM1_CC_PRIORITY          7
@@ -174,6 +201,40 @@
 #define STM32_GPT_USE_TIM8                  FALSE
 
 /*
+ * I2C driver system settings, the used buses are enabled by hwdef.h.
+ */
+#ifndef STM32_I2C_USE_I2C1
+#define STM32_I2C_USE_I2C1                  FALSE
+#endif
+#ifndef STM32_I2C_USE_I2C2
+#define STM32_I2C_USE_I2C2                  FALSE
+#endif
+#ifndef STM32_I2C_USE_I2C3
+#define STM32_I2C_USE_I2C3                  FALSE
+#endif
+#ifndef STM32_I2C_USE_I2C4
+#define STM32_I2C_USE_I2C4                  FALSE
+#endif
+#define STM32_I2C_BUSY_TIMEOUT              50
+#define STM32_I2C_I2C1_DMA_PRIORITY         3
+#define STM32_I2C_I2C2_DMA_PRIORITY         3
+#define STM32_I2C_I2C3_DMA_PRIORITY         3
+#define STM32_I2C_I2C4_DMA_PRIORITY         3
+#define STM32_I2C_DMA_ERROR_HOOK(i2cp)      STM32_DMA_ERROR_HOOK(i2cp)
+
+// I2Cv4 has one DMA switch for all buses: off if a used bus got no channel
+#ifndef STM32_I2C_USE_DMA
+#if (STM32_I2C_USE_I2C1 && !defined(STM32_I2C_I2C1_DMA3_CHANNEL)) || \
+    (STM32_I2C_USE_I2C2 && !defined(STM32_I2C_I2C2_DMA3_CHANNEL)) || \
+    (STM32_I2C_USE_I2C3 && !defined(STM32_I2C_I2C3_DMA3_CHANNEL)) || \
+    (STM32_I2C_USE_I2C4 && !defined(STM32_I2C_I2C4_DMA3_CHANNEL))
+#define STM32_I2C_USE_DMA                   FALSE
+#else
+#define STM32_I2C_USE_DMA                   TRUE
+#endif
+#endif
+
+/*
  * ICU driver system settings.
  */
 #define STM32_ICU_USE_TIM1                  FALSE
@@ -182,6 +243,36 @@
 #define STM32_ICU_USE_TIM4                  FALSE
 #define STM32_ICU_USE_TIM5                  FALSE
 #define STM32_ICU_USE_TIM8                  FALSE
+
+/*
+ * SPI driver system settings, the used buses and their DMA3 channels come
+ * from hwdef.h. SPIv4 always uses DMA.
+ */
+#ifndef STM32_SPI_USE_SPI1
+#define STM32_SPI_USE_SPI1                  FALSE
+#endif
+#ifndef STM32_SPI_USE_SPI2
+#define STM32_SPI_USE_SPI2                  FALSE
+#endif
+#ifndef STM32_SPI_USE_SPI3
+#define STM32_SPI_USE_SPI3                  FALSE
+#endif
+#ifndef STM32_SPI_USE_SPI4
+#define STM32_SPI_USE_SPI4                  FALSE
+#endif
+#ifndef STM32_SPI_USE_SPI5
+#define STM32_SPI_USE_SPI5                  FALSE
+#endif
+#ifndef STM32_SPI_USE_SPI6
+#define STM32_SPI_USE_SPI6                  FALSE
+#endif
+#define STM32_SPI_SPI1_DMA_PRIORITY         1
+#define STM32_SPI_SPI2_DMA_PRIORITY         1
+#define STM32_SPI_SPI3_DMA_PRIORITY         1
+#define STM32_SPI_SPI4_DMA_PRIORITY         1
+#define STM32_SPI_SPI5_DMA_PRIORITY         1
+#define STM32_SPI_SPI6_DMA_PRIORITY         1
+#define STM32_SPI_DMA_ERROR_HOOK(spip)      STM32_DMA_ERROR_HOOK(spip)
 
 /*
  * ST driver system settings, TIM2 is a 32 bits timer.

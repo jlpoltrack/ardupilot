@@ -41,5 +41,22 @@ PE5 USART1_TX USART1
 PE6 USART1_RX USART1
 SERIAL_ORDER USART1
 
+# SPI5 on the Arduino header D13/D12/D11, CS on D10
+PE15 SPI5_SCK SPI5
+PG1 SPI5_MISO SPI5
+PG2 SPI5_MOSI SPI5
+PA3 IMU_CS CS
+
+# I2C1 on the Arduino header D14/D15: needs SB2/SB4 on and SB3/SB5 off
+# (docs/stm32n6/nucleo.md); with the default bridges the pins are not connected
+PC1 I2C1_SDA I2C1
+PH9 I2C1_SCL I2C1
+I2C_ORDER I2C1
+
+# test sensors on breakouts: kernel clock 64MHz, so SPI rates are 64MHz/2^n
+SPIDEV icm42688 SPI5 DEVID1 IMU_CS MODE3 2*MHZ 16*MHZ
+IMU Invensensev3 SPI:icm42688 ROTATION_NONE
+BARO BMP280 I2C:0:0x76
+
 PA13 JTMS-SWDIO SWD
 PA14 JTCK-SWCLK SWD

@@ -752,6 +752,7 @@ class ChibiOSHWDef(hwdef.HWDef):
             'STM32U3xx/',
             'STM32H5xx/',
             'STM32L4xx+/',
+            'STM32N6xx/',
         )
         return any(p in platform_mk for p in i2cv4_platforms)
 
@@ -2147,6 +2148,9 @@ INCLUDE common.ld
 
         # write out config structures
         uses_i2cv4 = self.mcu_uses_I2Cv4()
+        # on DMA3 (STM32N6) the I2Cv4 LLD keeps STM32_I2C_I2Cx_DMA_CHANNEL to
+        # itself, the shared DMA lock uses the stream ID from dma_resolver
+        i2cv4_dma = 'STREAM' if self.mcu_series.startswith('STM32N6') else 'CHANNEL'
         for dev in i2c_list:
             if not dev.startswith('I2C') or dev[3] not in "1234":
                 self.error("Bad I2C_ORDER element %s" % dev)
@@ -2155,16 +2159,16 @@ INCLUDE common.ld
             sda_line = self.make_line('I2C%u_SDA' % n)
             scl_line = self.make_line('I2C%u_SCL' % n)
             if uses_i2cv4:
-                # I2Cv4 (STM32G0/G4/C0/U0/U3/H5/L4+) uses a single DMA
+                # I2Cv4 (STM32G0/G4/C0/U0/U3/H5/L4+/N6) uses a single DMA
                 # channel for both TX and RX on each I2C peripheral
                 f.write('''
-#if defined(STM32_I2C_I2C%u_DMA_CHANNEL)
-#define HAL_I2C%u_CONFIG { &I2CD%u, %u, STM32_I2C_I2C%u_DMA_CHANNEL, SHARED_DMA_NONE, %s, %s }
+#if defined(STM32_I2C_I2C%u_DMA_%s)
+#define HAL_I2C%u_CONFIG { &I2CD%u, %u, STM32_I2C_I2C%u_DMA_%s, SHARED_DMA_NONE, %s, %s }
 #else
 #define HAL_I2C%u_CONFIG { &I2CD%u, %u, SHARED_DMA_NONE, SHARED_DMA_NONE, %s, %s }
 #endif
 '''
-                        % (n, n, n, n, n, scl_line, sda_line, n, n, n, scl_line, sda_line))
+                        % (n, i2cv4_dma, n, n, n, n, i2cv4_dma, scl_line, sda_line, n, n, n, scl_line, sda_line))
             else:
                 f.write('''
 #if defined(STM32_I2C_I2C%u_RX_DMA_STREAM) && defined(STM32_I2C_I2C%u_TX_DMA_STREAM)
