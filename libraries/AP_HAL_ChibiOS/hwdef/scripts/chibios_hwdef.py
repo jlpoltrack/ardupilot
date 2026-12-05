@@ -782,7 +782,7 @@ class ChibiOSHWDef(hwdef.HWDef):
 
     def enable_can(self, f):
         '''setup for a CAN enabled board'''
-        if self.mcu_series.startswith("STM32H7") or self.mcu_series.startswith("STM32G4"):
+        if self.mcu_series.startswith(("STM32H7", "STM32G4", "STM32N6")):
             prefix = "FDCAN"
             cast = "CanType"
         else:
@@ -816,7 +816,7 @@ class ChibiOSHWDef(hwdef.HWDef):
             f.write('#define CAN1_BASE CAN_BASE\n')
         self.env_vars['HAL_NUM_CAN_IFACES'] = str(len(base_list))
 
-        if self.mcu_series.startswith("STM32H7") and not self.is_bootloader_fw():
+        if self.mcu_series.startswith(("STM32H7", "STM32N6")) and not self.is_bootloader_fw():
             # set maximum supported canfd bit rate in MBits/sec
             canfd_supported = int(self.get_config('CANFD_SUPPORTED', 0, default=4, required=False))
             f.write('#define HAL_CANFD_SUPPORTED %d\n' % canfd_supported)
@@ -3324,6 +3324,16 @@ Please run: Tools/scripts/build_bootloaders.py %s
         if mass_storage_option is None and default_mass_storage and not self.usb_mass_storage_enabled:
             self.progress('USB mass storage unavailable (requires STM32F4/F7/H7, USB and microSD)')
 
+    def setup_usb_otg1_without_pins(self):
+        '''USB_OTG1 enables OTG1 on MCUs whose USB pins are not GPIOs (STM32N6),
+        the same as OTG1_DM/OTG1_DP pin lines on other MCUs'''
+        if not self.get_config('USB_OTG1', default=0, type=int):
+            return
+        if not self.get_mcu_config('USB_OTG1_DEDICATED_PINS'):
+            self.error('USB_OTG1 is for MCUs with dedicated USB pins, use OTG1 pin lines')
+        # an empty pin list: the code checks 'OTG1' in bytype, no pin is configured
+        self.bytype.setdefault('OTG1', [])
+
     def run(self):
         # process input file
         self.process_hwdefs()
@@ -3339,6 +3349,7 @@ Please run: Tools/scripts/build_bootloaders.py %s
         self.mcu_type = self.get_config('MCU', 1)
         self.progress("Setup for MCU %s" % self.mcu_type)
 
+        self.setup_usb_otg1_without_pins()
         self.setup_usb_mass_storage()
 
         # put USE_BOOTLOADER_FROM_BOARD into the environment so the

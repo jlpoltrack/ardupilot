@@ -108,6 +108,12 @@
 #define STM32_ADC12PRE                      2U
 
 /*
+ * FDCAN kernel clock IC19 = PLL1 / 15 = 80MHz, the clock CANFDIface expects.
+ */
+#define STM32_IC19_DIV                      15
+#define STM32_FDCANSEL                      STM32_FDCANSEL_IC19
+
+/*
  * Memory settings, AXISRAM3..6 are off after reset and hold the RAM image.
  */
 #define STM32_AXISRAM3_ENABLED              TRUE
@@ -315,5 +321,17 @@
  * UART driver system settings.
  */
 #define STM32_UART_DMA_ERROR_HOOK(uartp)    STM32_DMA_ERROR_HOOK(uartp)
+
+/*
+ * USB driver system settings, OTG1 (embedded HS PHY, full speed) when
+ * hwdef.h enables it. OTG2 is not supported.
+ */
+#ifndef STM32_USB_USE_OTG1
+#define STM32_USB_USE_OTG1                  FALSE
+#endif
+#define STM32_USB_USE_OTG2                  FALSE
+#define STM32_USB_OTG1_IRQ_PRIORITY         14
+#define STM32_USB_OTG1_RX_FIFO_SIZE         512
+#define STM32_USB_HOST_WAKEUP_DURATION      2
 
 #endif /* MCUCONF_H */

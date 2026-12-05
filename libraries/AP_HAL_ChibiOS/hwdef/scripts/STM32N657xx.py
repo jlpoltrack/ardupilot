@@ -4,6 +4,7 @@
 '''
 MCU description for the STM32N657 (VFBGA264, STM32N657X0HxQ).
 AltFunction_map and the ADC maps come from ST STM32_open_pin_data (CubeMX 6.19.0), checked against DS14791.
+FDCANx_RX/TX are named CANx_RX/TX, the labels hwdef.dat uses, as in the H7 and G4 files.
 '''
 
 # additional build information for ChibiOS
@@ -84,7 +85,13 @@ mcu = {
 
     'EXPECTED_CLOCKS': [
         ('STM32_SYS_CK', 600000000),
+        # IC19 = PLL1 / 15
+        ('STM32_FDCANCLK', 80000000),
     ],
+
+    # OTG1 DP/DM/ID/VBUS are dedicated pins of the embedded HS PHY, not GPIOs:
+    # boards enable USB with USB_OTG1 in hwdef.dat
+    'USB_OTG1_DEDICATED_PINS': True,
 
     # Cortex-M55 with hardware double precision, Helium (MVE) off for bring-up
     'CORTEX': 'cortex-m55',
@@ -265,7 +272,7 @@ AltFunction_map = {
     "PA10:PWR_CSLEEP"           : 0,
     "PA10:TIM1_CH3"             : 1,
     "PA10:USART1_RX"            : 7,
-    "PA11:FDCAN1_RX"            : 6,
+    "PA11:CAN1_RX"              : 6,
     "PA11:FMC_D1"               : 12,
     "PA11:FMC_DA1"              : 12,
     "PA11:HDP_HDP3"             : 15,
@@ -277,7 +284,7 @@ AltFunction_map = {
     "PA11:UART4_RX"             : 8,
     "PA11:USART1_CTS"           : 7,
     "PA11:USART1_NSS"           : 7,
-    "PA12:FDCAN1_TX"            : 6,
+    "PA12:CAN1_TX"              : 6,
     "PA12:FMC_D0"               : 12,
     "PA12:FMC_DA0"              : 12,
     "PA12:HDP_HDP4"             : 15,
@@ -325,7 +332,7 @@ AltFunction_map = {
     "PB0:TIM15_CH1N"            : 7,
     "PB0:TIM1_CH4"              : 1,
     "PB0:TRACED1"               : 0,
-    "PB1:FDCAN2_TX"             : 6,
+    "PB1:CAN2_TX"               : 6,
     "PB1:FMC_NOE"               : 12,
     "PB1:HDP_HDP1"              : 15,
     "PB1:LTDC_R1"               : 14,
@@ -378,7 +385,7 @@ AltFunction_map = {
     "PB4:UART7_TX"              : 10,
     "PB5:DCMIPP_D10"            : 9,
     "PB5:DCMI_D10"              : 9,
-    "PB5:FDCAN2_RX"             : 6,
+    "PB5:CAN2_RX"               : 6,
     "PB5:FMC_D12"               : 12,
     "PB5:FMC_DA12"              : 12,
     "PB5:HDP_HDP5"              : 15,
@@ -468,7 +475,7 @@ AltFunction_map = {
     "PB11:LTDC_G6"              : 14,
     "PB11:TIM2_CH4"             : 1,
     "PB11:USART3_RX"            : 7,
-    "PB12:FDCAN2_RX"            : 6,
+    "PB12:CAN2_RX"              : 6,
     "PB12:FMC_D9"               : 12,
     "PB12:FMC_DA9"              : 12,
     "PB12:HDP_HDP4"             : 15,
@@ -535,7 +542,7 @@ AltFunction_map = {
     "PC0:UART7_RX"              : 10,
     "PC1:DCMIPP_D7"             : 9,
     "PC1:DCMI_D7"               : 9,
-    "PC1:FDCAN1_TX"             : 6,
+    "PC1:CAN1_TX"               : 6,
     "PC1:HDP_HDP1"              : 15,
     "PC1:I2C1_SDA"              : 4,
     "PC1:I2S2_WS"               : 5,
@@ -690,7 +697,7 @@ AltFunction_map = {
     "PD0:DCMIPP_HSYNC"          : 9,
     "PD0:DCMI_HSYNC"            : 9,
     "PD0:EVENTOUT"              : 15,
-    "PD0:FDCAN1_RX"             : 6,
+    "PD0:CAN1_RX"               : 6,
     "PD0:FMC_A22"               : 14,
     "PD0:FMC_A6"                : 12,
     "PD0:PSSI_DE"               : 9,
@@ -699,7 +706,7 @@ AltFunction_map = {
     "PD0:UART9_CTS"             : 7,
     "PD1:ETH1_MDC"              : 11,
     "PD1:EVENTOUT"              : 15,
-    "PD1:FDCAN1_TX"             : 6,
+    "PD1:CAN1_TX"               : 6,
     "PD1:FMC_A23"               : 14,
     "PD1:FMC_A7"                : 12,
     "PD1:UART4_TX"              : 8,
@@ -891,7 +898,7 @@ AltFunction_map = {
     "PE4:USART6_RTS"            : 7,
     "PE5:DCMIPP_D5"             : 9,
     "PE5:DCMI_D5"               : 9,
-    "PE5:FDCAN2_TX"             : 6,
+    "PE5:CAN2_TX"               : 6,
     "PE5:FMC_SDNE1"             : 12,
     "PE5:HDP_HDP6"              : 15,
     "PE5:I2C1_SCL"              : 4,
@@ -953,7 +960,7 @@ AltFunction_map = {
     "PE10:UART7_CTS"            : 8,
     "PE10:USART3_RX"            : 7,
     "PE11:EVENTOUT"             : 15,
-    "PE11:FDCAN3_TX"            : 6,
+    "PE11:CAN3_TX"              : 6,
     "PE11:FMC_SDNWE"            : 12,
     "PE11:LTDC_VSYNC"           : 14,
     "PE11:MDF1_CKI5"            : 4,
@@ -961,7 +968,7 @@ AltFunction_map = {
     "PE11:SPI4_NSS"             : 5,
     "PE11:TIM1_CH2"             : 1,
     "PE12:EVENTOUT"             : 15,
-    "PE12:FDCAN3_RX"            : 6,
+    "PE12:CAN3_RX"              : 6,
     "PE12:FMC_SDNRAS"           : 12,
     "PE12:MDF1_SDI5"            : 4,
     "PE12:SAI2_SCK_B"           : 10,
@@ -1019,7 +1026,7 @@ AltFunction_map = {
     "PF1:UCPD1_FRSTX1"          : 6,
     "PF2:ETH1_RGMII_CLK125"     : 11,
     "PF2:EVENTOUT"              : 15,
-    "PF2:FDCAN3_TX"             : 6,
+    "PF2:CAN3_TX"               : 6,
     "PF2:FMC_NWAIT"             : 12,
     "PF2:I2S2_CK"               : 5,
     "PF2:LTDC_B1"               : 14,
@@ -1031,7 +1038,7 @@ AltFunction_map = {
     "PF3:DCMI_HSYNC"            : 9,
     "PF3:ETH1_PPS_OUT"          : 11,
     "PF3:EVENTOUT"              : 15,
-    "PF3:FDCAN3_RX"             : 6,
+    "PF3:CAN3_RX"               : 6,
     "PF3:FMC_NL"                : 12,
     "PF3:LTDC_R4"               : 14,
     "PF3:PSSI_DE"               : 9,
@@ -1248,7 +1255,7 @@ AltFunction_map = {
     "PG9:LTDC_R7"               : 14,
     "PG10:DCMIPP_D2"            : 9,
     "PG10:DCMI_D2"              : 9,
-    "PG10:FDCAN2_TX"            : 6,
+    "PG10:CAN2_TX"              : 6,
     "PG10:FMC_A16"              : 12,
     "PG10:FMC_CLE"              : 12,
     "PG10:HDP_HDP5"             : 15,
@@ -1319,7 +1326,7 @@ AltFunction_map = {
     "PH2:DCMIPP_D11"            : 9,
     "PH2:DCMI_D11"              : 9,
     "PH2:EVENTOUT"              : 15,
-    "PH2:FDCAN1_TX"             : 6,
+    "PH2:CAN1_TX"               : 6,
     "PH2:FMC_NE3"               : 12,
     "PH2:PSSI_D11"              : 9,
     "PH2:SDMMC1_CMD"            : 10,
@@ -1349,7 +1356,7 @@ AltFunction_map = {
     "PH8:SPI5_MISO"             : 5,
     "PH9:DCMIPP_D6"             : 9,
     "PH9:DCMI_D6"               : 9,
-    "PH9:FDCAN1_RX"             : 6,
+    "PH9:CAN1_RX"               : 6,
     "PH9:FMC_D9"                : 14,
     "PH9:FMC_DA9"               : 14,
     "PH9:HDP_HDP0"              : 15,
