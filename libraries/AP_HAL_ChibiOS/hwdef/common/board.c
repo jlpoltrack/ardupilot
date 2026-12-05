@@ -276,9 +276,7 @@ static void stm32_gpio_init(void) {
  */
 static void stm32n6_tcm_check(void)
 {
-  MEMSYSCTL->ITCMCR |= MEMSYSCTL_ITCMCR_EN_Msk;
-  MEMSYSCTL->DTCMCR |= MEMSYSCTL_DTCMCR_EN_Msk;
-
+  // crt0 has enabled both TCMs before the first stack access (CRT0_TCM_ENABLE)
   RCC->APB4ENSR2 = RCC_APB4ENSR2_SYSCFGENS;
   (void)RCC->APB4ENR2;
 
