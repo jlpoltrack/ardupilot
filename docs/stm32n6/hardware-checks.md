@@ -72,3 +72,15 @@ SPI and I2C (2026-12-05, peripherals.md "SPI and I2C"):
 - [ ] AHBSRAM's 31 KB is enough for the DMA heap once SPI, I2C, UART and SD use DMA (H7 has 64 KB SRAM4 + SRAM1-3); otherwise mark AXISRAM non-cacheable windows too.
 - [ ] `--debug` build: D-cache off and debugger memory views correct (ES_17).
 - [ ] Measure for the TCM decision: CPU load and loop time at 64/128 and 256/256, and with more hot code in ITCM.
+
+## Phase 5 (backup registers, ADC, RNG)
+
+Values and sources in peripherals.md (ADC, RNG, RTC backup registers).
+
+- [ ] Backup registers: write BKP0-19 from ArduPilot, then a software reset and a watchdog reset; the values survive (`TAMP->BKPxR` at 0x56004500 + 4x, secure alias), the watchdog report after the reset shows the saved data, and fast reboot skips the delay.
+- [ ] After a reset `PWR_DBPCR.DBP` reads 0 and is 1 after the first write; `TAMP_SECCFGR.BHKLOCK` (bit 30) is 0 in dev boot and flash boot (else BKP0-7 read 0); `TAMP_SR` shows no tamper flags (with one, all backup registers read 0).
+- [ ] ES0620 ES_20: nothing in ArduPilot or the dev-boot loader sets `RCC_BDCR.VSWRST`.
+- [ ] RNG: `RNG_CR` reads 0x00F00D04 (config C and RNGEN) and `RNG_HTCR` 0x0000AAC7 after `__late_init`; `RNG_SR` has no SECS/CECS; `stm32_rand_generate_blocking()` returns varying values; seeds (e.g. MAVLink signing, `AP_Math::get_random16`) differ between boots.
+- [ ] ADC start: `adcStart` returns, `ADC1->CALFACT` holds a small non-zero factor (CALADDOS bit 31 usually 0), `ADC1->CR` shows ADEN with ADCAL clear, and the conversions keep running (DMA GPDMA1 ch 1, circular).
+- [ ] ADC readings: a known voltage (0, 1.0 and 3.0 V from a supply, through a resistor) on A0 and A1 reads within 2 % as `BATT_VOLTAGE` and `BATT_CURRENT`. This checks the 1.84 scale (divider and follower gain read from the schematic text) and VREF+ = 1.8 V. With the pins open, note the reading (the follower should pull to a defined level).
+- [ ] ADC kernel clock: `RCC_CCIPR1` ADC12SEL 5 and ADCPRE 1 (32 MHz); conversion rate matches 47 µs per channel.

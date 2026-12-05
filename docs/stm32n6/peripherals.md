@@ -14,10 +14,10 @@
 | USB OTG HS (73), USBPHYC (74) | OTGv1 | core identical, PHY glue new | No PHYSEL, different GCCFG, VBUS valid via GOTGCTL overrides (ES_4: VBUS sense unusable), USBPHYC_CR.FSEL. Two instances. |
 | SDMMC (30) | SDMMCv2 (H5) | identical | Family guard `hal_sdc_lld.c:45`. Internal IDMA, no GPDMA channel. |
 | FDCAN (71) | ArduPilot `AP/CANFDIface.cpp` (H7 path) | identical to H7 | Guards `defined(STM32H7)` at :52, 66, 588; RCC at :474-481; 80 MHz assert :93; message RAM 0x5000C000 secure. |
-| ADC (32) | ADCv7 (U3) | minor | No ADVREGEN (LLD writes it), no PRESC/TSEN in CCR, 12-bit, ADC1/2 only. `AP/AnalogIn.cpp:570-600`. MCU temperature via DTS (ch33). |
-| RTC (61) | RTCv3 (H5) | identical by offsets | ArduPilot uses only backup registers. |
+| ADC (32) | platform-local, from ADCv7 (U3) | moderate | Done: see [ADC, RNG, RTC backup registers](#adc-rng-rtc-backup-registers). No ADVREGEN, software calibration, one IRQ for ADC1/2, no PRESC/TSEN in CCR, 12-bit. MCU temperature via DTS (ch33), not done. |
+| RTC (61) | RTCv3 (H5) | identical by offsets | ArduPilot uses only the backup registers, in TAMP: done, see [ADC, RNG, RTC backup registers](#adc-rng-rtc-backup-registers). |
 | IWDG (59) | ArduPilot `watchdog.c` | identical core | Base address table, reset cause. |
-| RNG (47) | direct | minor | May need conditioning-reset sequence. |
+| RNG (47) | direct (`board.c`) | minor | Done: configuration C written under CONDRST, see [ADC, RNG, RTC backup registers](#adc-rng-rtc-backup-registers). |
 | ETH (76) | MACv2 | minor-moderate | Two queues, gigabit. Later. |
 
 ## DMA
@@ -62,10 +62,47 @@ Done 2026-12-05 (ChibiOS `e6c2c9810`; ArduPilot `modules:`, `AP_HAL_ChibiOS:` an
   | 400 kHz | 0x7032060B | 7 | 125 ns | 3 (2.2) | 2 (1.62-2.46) | 6 / 11 | 0.875 / 1.5 µs (0.6 / 1.3) | 394 kHz |
 
   SDADEL range: {tf + tHD;DAT(min) - tAF(min) - 3·tI2CCLK} / tPRESC to {tVD;DAT(max) - tr - tAF(max) - 4·tI2CCLK} / tPRESC. SCLDEL ≥ (tr + tSU;DAT) / tPRESC - 1. fSCL is the upper bound, with the shortest sync delay 2·(tAF(min) + 2·tI2CCLK) = 162.5 ns. Slow rise times lengthen the sync delay and lower it: about 91 kHz and 320 kHz with the RM example's sync figures.
-- DMA (Nucleo hwdef, generated): all on GPDMA1, none shared. USART1 RX ch 0, SPI5 TX ch 1, USART1 TX ch 2, I2C1 ch 3 (I2Cv4 uses one channel for both directions), SPI5 RX ch 9. SPIv4 and I2Cv4 take `STM32_*_DMA3_CHANNEL` masks from `dma_resolver.py`. ArduPilot's shared-DMA lock uses the stream ids (`STM32_I2C_I2C1_DMA_STREAM`, `STM32_SPI_SPI5_DMA_STREAMS`). I2Cv4 has one DMA switch: `stm32n6_mcuconf.h` turns I2C DMA off if a used bus got no channel.
+- DMA (Nucleo hwdef, generated): all on GPDMA1, none shared. Since the ADC (Phase 5): USART1 RX ch 0, ADC1 ch 1, SPI5 TX ch 2, I2C1 ch 3 (I2Cv4 uses one channel for both directions), USART1 TX ch 4, SPI5 RX ch 9. SPIv4 and I2Cv4 take `STM32_*_DMA3_CHANNEL` masks from `dma_resolver.py`. ArduPilot's shared-DMA lock uses the stream ids (`STM32_I2C_I2C1_DMA_STREAM`, `STM32_SPI_SPI5_DMA_STREAMS`). I2Cv4 has one DMA switch: `stm32n6_mcuconf.h` turns I2C DMA off if a used bus got no channel.
 - RIF: the CPU reaches SPI and I2C through the secure aliases (`CPU_IN_SECURE_STATE`), and the channels run in `STM32_DMA3_SECURE_MODE` (SSEC/DSEC on every transfer). RIFSC is left at reset (secure and non-secure access granted, RM0486 6), so a secure master is allowed. Proven only on the board.
 - ChibiOS N6 platform: registry (SPI4/5 "not full feature", frames up to 16 bits, RM0486 Table 657), IRQs 100-107 and 153-158 through the shared `LLD/I2C` and `LLD/SPI` handlers (SPIv4's own ISR suppressed, as for TIM and USART), RCC macros, the CCIPR4/CCIPR9 writes, `HAL_LLD_SELECT_SPI_V2`. DMA request numbers were already right (RM0486 Table 98).
 - Found, not fixed: SPIv4 enables the SPI6 vector with `STM32_IRQ_SPI5_PRIORITY` (`hal_spi_v2_lld.c:444`); N6 suppresses that path. ES0620 I2C ES_8 (spurious BERR in controller mode, clear the flag and continue) is not handled by I2Cv4: `i2c_lld_serve_errors()` stops the DMA and fails the transfer with `I2C_BUS_ERROR`, and `I2CDevice` retries (2 by default). A fix would ignore BERR in controller mode on N6; left until the board shows it.
+
+## ADC, RNG, RTC backup registers
+
+Done 2026-12-05 (ChibiOS `3bdff5260`; ArduPilot `AP_HAL_ChibiOS:`, `AP_Bootloader:`, `hwdef:` and `modules:` commits after `06cd4d24b4`; builds and links only, nothing run). Board checks in hardware-checks.md.
+
+### RTC backup registers (`hwdef/common/stm32_util.c`)
+
+- 32 registers `TAMP_BKPxR` at TAMP + 0x100 (RM0486 62.6.19), the G4 code path. ArduPilot uses BKP0 (fast boot) and BKP1-19 (watchdog persistent data); `AP_FASTBOOT_ENABLED 0` is gone from `STM32N657xx.py`.
+- Every access first sets `RCC_APB4ENR1.RTCAPBEN` (through APB4ENSR1): the TAMP registers need only the APB clock, not the RTC kernel clock (62.3.2); the enable is reset by a system reset, and any access to an unclocked peripheral freezes the system (RCC 14.6.9).
+- Writes first set `PWR_DBPCR.DBP` (13.9.8, 62.3.4), also cleared by every system reset. The PWR clock is on from ChibiOS `hal_lld_pwr_init`.
+- Security: after a backup-domain reset TAMP grants secure and non-secure, privileged and unprivileged access (62.3.5, 62.3.7); the CPU uses the secure alias anyway.
+- Backup registers are kept across system resets, erased by a tamper event and read as 0 while a tamper flag is set (62.6.19). BKP0-7 can hold the boot hardware key: once `TAMP_SECCFGR.BHKLOCK` is set they read 0 (62.3.8). The boot ROM manual UM3234 never mentions it, so they should be free in dev boot; checked on the board.
+- Errata ES0620: ES_20, `RCC_BDCR.VSWRST` (backup domain software reset) does not work with the SMPS, no workaround. ArduPilot never uses it.
+
+### Board ID
+
+`AP_HW_NUCLEO_N657X0Q 1178` in `Tools/AP_Bootloader/board_types.txt`, used by the Nucleo hwdef (was the placeholder 1000). The file's rules (top comment): new IDs in 1001-7199 (`check_board_ids` in `check_branch_conventions.py`), fill gaps, avoid the vendor-reserved blocks. 1178 sits in a gap of the general list after `AP_HW_CrazyF405 1177` and appears in no commit of any branch (`git log -G`). 1153 was the other free gap, but it sits inside VRBRAIN's 1151-1154 run. An upstream PR must claim it.
+
+### ADC (ChibiOS `STM32N6xx/hal_adc_lld.c`)
+
+- **Driver: platform-local, derived from ADCv7** (decided 2026-12-05). Register layout matches U3's ADCv7 (same `ADC_TypeDef`, CFGR1/CFGR2, SMPR codes 1.5-1499.5, SQR, PCSEL, DMA3 with a linked-list circular mode), but five things differ: no `ADVREGEN`/`LDORDY` (ADCv7 writes ADVREGEN), a software calibration (ADCv7 polls ADCAL to clear, which never happens on N6), one IRQ for ADC1 and ADC2 (U3 has two), no `TSEN`/`PRESC` in CCR, and ADCv7's `#error` for anything but U3. Five `#if` branches in a U3 driver would be harder to keep than a 600-line copy, and ADCv7 stays untouched. ChibiOS keeps platform-local ADC drivers for F1, F37x and L1, so the layout has precedent. No dual mode (`#error`).
+- **Start sequence** (RM0486 32.4.6, 32.4.8, 32.4.9, ST's `stm32n6xx_hal_adc(_ex).c` on GitHub as cross-check): clear DEEPPWD; ADEN, wait ADRDY (ADEN set again if it reads 0, as ST's HAL does); calibration with ADEN = 1: CFGR1 = 0 (single, 12-bit, no DMA), ADCAL = 1, CALFACT = 0, eight conversions by ADSTART, average; if 0 set CALADDOS and repeat; store CALADDOS and the average in CALFACT_S; clear ADCAL. CALFACT is writable only with ADEN = 1 and ADCAL = 1 (32.6.3). Single-ended only (steps 1-10 and 18): ArduPilot has no differential inputs. If the average is still 0 with CALADDOS, the factor stays 0 without CALADDOS. All polled, as `adcStart` runs locked.
+- One microsecond wait after writes that must reach the kernel clock domain before the next step: four kernel cycles are required when HCLK is faster (32.4.3).
+- `adc_lld_start_conversion` writes CR with only the bit it sets (ADSTART, ADSTP, ADDIS): ADEN must not be written while set (32.4.10). The group's `ccr` can only add VREFEN/VBATEN, so `adcSTM32EnableVREF()` survives.
+- **Kernel clock: hsi_div_ck / 2 = 32 MHz** (RCC_CCIPR1 ADC12SEL = 5, ADCPRE = 1; RM0486 14.10.50). DS14791 Table 98: fADC 0.7-70 MHz. HSI does not depend on the PLL setup and is already on for the UARTs. HCLK (200 MHz) would need /3 or more. Build-time check against 70 MHz in `hal_lld.h`.
+- IRQ: `ADC1_2_IRQn` 46, vector `VectorF8`, one handler serving both units. DMA requests ADC1 7, ADC2 8 (RM Table 98, already in the registry). RCC: AHB1ENR bit 5 `ADC12EN`, AHB1RSTR bit 5.
+- ArduPilot (`AP/AnalogIn.cpp`): CFGR1 `CONT | RES_12BITS` (12 bits is the maximum, RM Table 238), PCSEL for each channel (32.4.12), sample time 1499.5 cycles (47 µs per channel at 32 MHz; the longest code, as G4 and L4 take theirs, 640.5). `stm32n6_mcuconf.h` turns ADC1 on only when hwdef.h has analog pins, else `HAL_USE_ADC FALSE`; ADC2 in a hwdef would mean H7-style dual mode, which the driver rejects.
+- Nucleo (UM3417 Table 17, MB1940 schematic): VREF+ is VDDA1V8 (R146 0 Ω), so the range is 0-1.8 V (`STM32_VDD 180U`). Arduino A0-A5 reach the MCU through a 470 kΩ/560 kΩ divider and a TSZ122 follower (gain 0.544, read from the schematic's text, to confirm on the board), so the hwdef's `SCALE(1.84)` reports header volts. A0 = PA8 (INP5) as battery voltage, A1 = PA9 (INP10) as battery current, both with scale 1.0 and `HAL_BATT_MONITOR_DEFAULT 4`, so BATT voltage and current read the header volts.
+- Errata ES0620 ADC items (ADITF6_ES_2 to _11) concern dual, injected or interleaved modes only.
+- Not done (`TODO(N6)` in `stm32n6_mcuconf.h`): MCU temperature (the N6 has no ADC temperature channel; the DTS, RM ch 33) and VREFINT/VBAT monitoring (`HAL_WITH_MCU_MONITORING` is H7's ADC3 with H7 calibration addresses). `ADC_OR` OP0/OP1 (reference buffer, bandgap) are left at reset.
+
+### RNG (`hwdef/common/board.c`)
+
+- Kernel clock: HSIS, 64 MHz, fixed (RCC kernel clock table; HSIS runs from reset). Bus clock `RCC_AHB3ENR.RNGEN`.
+- **Configuration C of RM0486 Table 398**: NISTC 0, RNG_CONFIG1 0x0F, CLKDIV 0, RNG_CONFIG2 0, RNG_CONFIG3 0xD, HTCR 0x0000AAC7 (RNG_CR bits 0x00F00D00). The table was validated with rng_clk at 64 MHz and clock error detection on (47.6.2), so CLKDIV stays 0. Configuration A (the NIST SP800-90B certified one) needs ST AN4230 for its values; the RM export lost its CONFIG3 value.
+- Sequence (47.3.4, 47.3.5, 47.7.1, 47.7.5): `CR = CONDRST | config`, `HTCR = 0xAAC7`, `CR = config | RNGEN`. Config bits and HTCR are taken only while CONDRST is set. No interrupt enable (H7 sets IE without a handler). ES0620 ES_34 is documentation only (the boot ROM's HTCR value 6 is 0xAAC7).
+- `chibios_hwdef.py` sets `HAL_USE_HW_RNG TRUE` for N6 as for H7. `stm32_rand_generate*` in `stm32_util.c` (SEIS/CEIS, DRDY) work unchanged.
 
 ## Order of work (smallest first)
 

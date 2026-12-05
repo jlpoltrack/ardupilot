@@ -25,7 +25,7 @@ UM = UM3417, SCH = MB1940 schematic.
 - SPI5: SCK PE15 (D13), MISO PG1 (D12), MOSI PG2 (D11), CS PA3 (D10).
 - I2C1: SDA PC1, SCL PH9; needs SB2/SB4 on, SB3/SB5 off.
 - PWM: PE9 TIM1_CH1 (D3), PD7 TIM1_CH2 (D9), PG2 TIM14_CH1 (D11, no DMA), PA3 TIM16_CH1 (D10).
-- ADC: A0-A5 are 1.8 V inputs behind amplifiers (PA8, PA9, PA10, PA12, PF3, PG15).
+- ADC (UM3417 Table 17): A0 PA8 (ADC12_INP5), A1 PA9 (INP10), A2 PA10 (INP11), A3 PA12 (INP13), A4 PF3 (ADC1_INP16), A5 PG15 (INP7). VREF+ is VDDA1V8 (R146 0 Ω), so the ADC reads 0-1.8 V. Each header pin goes through a 470 kΩ (R156) / 560 kΩ (R155) divider and a TSZ122 follower (MB1940 schematic text, gain 0.544), so the header takes about 0-3.3 V. The hwdef uses A0 as battery voltage and A1 as battery current, `SCALE(1.84)` and unit battery scales: both read the header volts.
 - Morpho CN2/CN16 not soldered by default.
 
 ## Programming
