@@ -102,6 +102,12 @@
 #define STM32_SPI6SEL                       STM32_SPISEL_HSI
 
 /*
+ * ADC kernel clock HSI / 2 = 32MHz, below the 70MHz limit (DS14791 table 98).
+ */
+#define STM32_ADC12SEL                      STM32_ADC12SEL_HSI
+#define STM32_ADC12PRE                      2U
+
+/*
  * Memory settings, AXISRAM3..6 are off after reset and hold the RAM image.
  */
 #define STM32_AXISRAM3_ENABLED              TRUE
@@ -187,6 +193,29 @@
  * *_DMA3_CHANNEL settings here.
  */
 #define STM32_DMA3_SECURE_MODE              TRUE
+
+/*
+ * ADC driver system settings (ChibiOS STM32N6xx/hal_adc_lld.c). ADC1 is used
+ * when hwdef.h has analog pins; ADC2 would mean dual mode, not supported.
+ * TODO(N6): MCU temperature (DTS) and VREFINT monitoring.
+ */
+#ifndef STM32_ADC_USE_ADC1
+#if defined(HAL_ANALOG_PINS)
+#define STM32_ADC_USE_ADC1                  TRUE
+#else
+#define STM32_ADC_USE_ADC1                  FALSE
+#endif
+#endif
+#define STM32_ADC_USE_ADC2                  FALSE
+#if !STM32_ADC_USE_ADC1 && !defined(HAL_USE_ADC)
+#define HAL_USE_ADC                         FALSE
+#endif
+#define STM32_ADC_COMPACT_SAMPLES           FALSE
+#define STM32_ADC_ADC1_DMA_PRIORITY         2
+#define STM32_ADC_ADC2_DMA_PRIORITY         2
+#define STM32_ADC_ADC1_DMA_IRQ_PRIORITY     5
+#define STM32_ADC_ADC2_DMA_IRQ_PRIORITY     5
+#define STM32_ADC_ADC12_IRQ_PRIORITY        5
 
 /*
  * GPT driver system settings.
