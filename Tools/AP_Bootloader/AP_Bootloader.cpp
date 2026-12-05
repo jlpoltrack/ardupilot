@@ -79,6 +79,11 @@ int main(void)
 
     flash_init();
 
+#if defined(STM32N6)
+    // the app runs from its RAM image: fill it before any check (a failed copy fails the check)
+    (void)stm32n6_load_app();
+#endif
+
 #if AP_FLASH_ECC_CHECK_ENABLED
     check_ecc_errors();
 #endif
@@ -206,6 +211,16 @@ int main(void)
     if (palReadLine(HAL_GPIO_PIN_STAY_IN_BOOTLOADER) == HAL_STAY_IN_BOOTLOADER_VALUE) {
         try_boot = false;
         timeout = 0;
+    }
+#endif
+
+#if defined(STM32N6)
+    if (!stm32n6_tcm_split_ok()) {
+        // __early_init could not apply the split (written since power-on): needs a power cycle
+        uprintf("TCM split not applied, power-cycle the board\n");
+        try_boot = false;
+        timeout = 0;
+        led_set(LED_BAD_FW);
     }
 #endif
 

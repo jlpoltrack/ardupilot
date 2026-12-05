@@ -47,6 +47,13 @@ void lock_bl_port(void);
 bool flash_write_flush(void);
 bool flash_write_buffer(uint32_t address, const uint32_t *v, uint8_t nwords);
 
+#if defined(STM32N6)
+// app RAM powered and filled from the NOR app slot, D-cache cleaned; false if not possible
+bool stm32n6_load_app(void);
+// USB, UARTs and XSPI stopped before the jump to the app
+void stm32n6_stop_peripherals(void);
+#endif
+
 uint32_t get_mcu_id(void);
 uint32_t get_mcu_desc(uint32_t len, uint8_t *buf);
 

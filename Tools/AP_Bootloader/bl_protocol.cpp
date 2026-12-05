@@ -54,6 +54,9 @@
 #include <AP_FlashIface/AP_FlashIface_JEDEC.h>
 #endif
 #include <AP_CheckFirmware/AP_CheckFirmware.h>
+#if defined(STM32N6)
+#include <AP_HAL_ChibiOS/hwdef/common/stm32_util.h>
+#endif
 
 #define FORCE_VERSION_H_INCLUDE
 #include "ap_version.h"
@@ -213,18 +216,10 @@ led_set(enum led_state state)
     }
 }
 
-#if defined(STM32N6)
-void
-jump_to_app()
-{
-    // TODO(N6 J5): power AXISRAM3-7, copy the app from the NOR, check it, stop USB/UART/XSPI, restore
-    // the ES_28 clock muxes and jump. Until then never start it: reading the app RAM unpowered hangs
-}
-#else
 static void
 do_jump(uint32_t stacktop, uint32_t entrypoint)
 {
-#if defined(STM32F7) || defined(STM32H7)
+#if defined(STM32F7) || defined(STM32H7) || defined(STM32N6)
     // disable caches on F7 before starting program
     __DSB();
     __ISB();
@@ -232,14 +227,37 @@ do_jump(uint32_t stacktop, uint32_t entrypoint)
     SCB_DisableICache();
 #endif
 
+#if defined(STM32N6)
+    // the app starts as after reset: MPU off, no stack limits, no enabled or pending interrupts
+    mpuDisable();
+    __set_MSPLIM(0);
+    __set_PSPLIM(0);
+    for (uint8_t i = 0; i < ARRAY_SIZE(NVIC->ICER); i++) {
+        NVIC->ICER[i] = 0xFFFFFFFFU;
+        NVIC->ICPR[i] = 0xFFFFFFFFU;
+    }
+    __DSB();
+    __ISB();
+#endif
+
     chSysLock();    
 
+#if defined(STM32N6)
+    // privileged thread mode on the app's MSP, as after reset (CONTROL 0 also drops FPCA)
+    asm volatile(
+        "msr msp, %0	\n"
+        "msr control, %2	\n"
+        "isb	\n"
+        "bx	%1	\n"
+        : : "r"(stacktop), "r"(entrypoint), "r"(0U) :);
+#else
     // we set sp as well as msp to avoid an issue with loading NuttX
     asm volatile(
         "mov sp, %0	\n"
         "msr msp, %0	\n"
         "bx	%1	\n"
         : : "r"(stacktop), "r"(entrypoint) :);
+#endif
 }
 
 #ifndef APP_START_ADDRESS
@@ -254,6 +272,14 @@ void
 jump_to_app()
 {
     const uint32_t *app_base = (const uint32_t *)(APP_START_ADDRESS);
+
+#if defined(STM32N6)
+    // the app runs from RAM: never with the wrong TCM split, never before the copy (unpowered RAM hangs)
+    if (!stm32n6_tcm_split_ok() || !stm32n6_load_app()) {
+        led_set(LED_BAD_FW);
+        return;
+    }
+#endif
 
 #if AP_CHECK_FIRMWARE_ENABLED
     const auto ok = check_good_firmware();
@@ -316,8 +342,13 @@ jump_to_app()
     
     led_set(LED_OFF);
 
+#if defined(STM32N6)
+    // USB, UARTs and the XSPI stopped through their drivers, back to reset state
+    stm32n6_stop_peripherals();
+#endif
+
     // resetting the clocks is needed for loading NuttX
-#if defined(STM32H7)
+#if defined(STM32H7) || defined(STM32N6)
     rccDisableAPB1L(~0);
     rccDisableAPB1H(~0);
 #elif defined(STM32G4)
@@ -333,7 +364,7 @@ jump_to_app()
     rccDisableAPB1(~0);
 #endif
     rccDisableAPB2(~0);
-#if HAL_USE_SERIAL_USB == TRUE
+#if HAL_USE_SERIAL_USB == TRUE && !defined(STM32N6)
 #if !STM32_OTG2_IS_OTG1
     rccResetOTG_FS();
 #endif
@@ -356,7 +387,6 @@ exit:
 #endif
     return;
 }
-#endif // STM32N6
 
 static void
 sync_response(void)
@@ -620,7 +650,7 @@ bootloader(unsigned timeout)
         // erase failure:	INSYNC/FAILURE
         //
         case PROTO_CHIP_ERASE:
-#if defined(STM32F7) || defined(STM32H7)
+#if defined(STM32F7) || defined(STM32H7) || defined(STM32N6)
         case PROTO_CHIP_FULL_ERASE:
 #endif
 
@@ -647,7 +677,7 @@ bootloader(unsigned timeout)
 
             // erase all sectors
             for (uint16_t i = 0; flash_func_sector_size(i) != 0; i++) {
-#if defined(STM32F7) || defined(STM32H7)
+#if defined(STM32F7) || defined(STM32H7) || defined(STM32N6)
                 if (!flash_func_erase_sector(i, c == PROTO_CHIP_FULL_ERASE)) {
 #else
                 if (!flash_func_erase_sector(i)) {

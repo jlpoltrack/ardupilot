@@ -19,6 +19,9 @@
 #include "mcu_g4.h"
 #include "mcu_l4.h"
 #include "mcu_n6.h"
+#if defined(STM32N6)
+#include <AP_FlashIface/AP_FlashIface_MX25UM.h>
+#endif
 
 // optional uprintf() code for debug
 // #define BOOTLOADER_DEBUG SD1
@@ -78,44 +81,282 @@ void cout(const uint8_t *data, uint32_t len)
 #endif // BOOTLOADER_DEV_LIST
 
 #if defined(STM32N6)
-// TODO(N6 J5): the app slot in the NOR (AP_FlashIface_MX25UM, 64 KB blocks) and its copy to the
-// RAM image. Until then the slot has no sectors, reads as erased and refuses writes
+// STM32N6: app slot in the boot NOR at 0x100000, 64 KB blocks as sectors (docs/stm32n6/boot.md);
+// the app runs from its RAM image at FLASH_LOAD_ADDRESS, filled from the slot before a check or start
+#define N6_APP_NOR_OFFSET   0x100000U
+#define N6_APP_SLOT_SIZE    (BOARD_FLASH_SIZE * 1024U)
+#define N6_SECTOR_SIZE      AP_FlashIface_MX25UM::BLOCK_SIZE
+#define N6_PAGE_SIZE        AP_FlashIface_MX25UM::PAGE_SIZE
+// the flash's ECC unit: programming one twice before erase turns its ECC off (datasheet 12-1)
+#define N6_ECC_CHUNK        16U
+
+static_assert(N6_APP_SLOT_SIZE % N6_SECTOR_SIZE == 0, "app slot is whole blocks");
+static_assert(N6_PAGE_SIZE / N6_ECC_CHUNK <= 16, "chunk mask is 16 bits");
+
+static AP_FlashIface_MX25UM nor;
+static bool nor_ok;
+// RAM image matches the slot
+static bool app_copy_valid;
+
+// last 4 KB read, for word reads
+static struct {
+    uint32_t offset;
+    bool valid;
+    uint32_t data[1024];
+} rcache;
+
+// chunks of one page waiting to be programmed, programmed in runs of whole chunks
+static struct {
+    uint32_t offset;
+    uint16_t present;
+    uint8_t data[N6_PAGE_SIZE];
+} wpage;
+
+// a set bit: chunk programmed (or unknown) since the last erase, never to be programmed again
+static uint32_t chunk_used[N6_APP_SLOT_SIZE / N6_ECC_CHUNK / 32];
+
+static bool nor_read(uint32_t offset, void *data, uint32_t size)
+{
+    return nor_ok && nor.read(N6_APP_NOR_OFFSET + offset, (uint8_t *)data, size);
+}
+
+static bool chunk_is_used(uint32_t offset)
+{
+    const uint32_t idx = offset / N6_ECC_CHUNK;
+    return (chunk_used[idx / 32] & (1U << (idx % 32))) != 0;
+}
+
+static void chunk_set_used(uint32_t offset)
+{
+    const uint32_t idx = offset / N6_ECC_CHUNK;
+    chunk_used[idx / 32] |= 1U << (idx % 32);
+}
+
+static bool flush_page(void)
+{
+    if (wpage.present == 0) {
+        return true;
+    }
+    const uint16_t present = wpage.present;
+    wpage.present = 0;
+    rcache.valid = false;
+    bool ret = nor_ok;
+    for (uint8_t i = 0; i < N6_PAGE_SIZE / N6_ECC_CHUNK && ret; ) {
+        if ((present & (1U << i)) == 0) {
+            i++;
+            continue;
+        }
+        uint8_t j = i;
+        while (j < N6_PAGE_SIZE / N6_ECC_CHUNK && (present & (1U << j)) != 0) {
+            j++;
+        }
+        // the driver returns once the program has finished and P_FAIL is clear
+        const uint32_t len = (j - i) * N6_ECC_CHUNK;
+        uint32_t programming, delay_us, timeout_us;
+        ret = nor.start_program_offset(N6_APP_NOR_OFFSET + wpage.offset + i * N6_ECC_CHUNK,
+                                       &wpage.data[i * N6_ECC_CHUNK], len, programming, delay_us, timeout_us) &&
+              programming == len;
+        i = j;
+    }
+    return ret;
+}
+
 void flash_init(void)
 {
+    // state of the slot unknown until a block is erased or found erased
+    memset(chunk_used, 0xFF, sizeof(chunk_used));
+    // RSTEN/RST then ID C2 80 3A (AP_FlashIface_MX25UM); the flash stays in 1-line SPI
+    for (uint8_t i = 0; i < 5 && !nor_ok; i++) {
+        nor_ok = nor.init();
+        if (!nor_ok) {
+            thread_sleep_ms(20);
+        }
+    }
 }
 
 void flash_set_keep_unlocked(bool)
 {
 }
 
-uint32_t flash_func_read_word(uint32_t)
+uint32_t flash_func_read_word(uint32_t offset)
 {
-    return 0xFFFFFFFFU;
+    // a failed read gives 0, so it never passes for erased flash
+    if (offset >= N6_APP_SLOT_SIZE || !flush_page()) {
+        return 0;
+    }
+    const uint32_t base = offset & ~(sizeof(rcache.data) - 1);
+    if (!rcache.valid || rcache.offset != base) {
+        rcache.valid = nor_read(base, rcache.data, sizeof(rcache.data));
+        rcache.offset = base;
+        if (!rcache.valid) {
+            return 0;
+        }
+    }
+    return rcache.data[(offset - base) / 4];
 }
 
-bool flash_func_write_word(uint32_t, uint32_t)
+bool flash_func_write_word(uint32_t offset, uint32_t v)
 {
-    return false;
+    return flash_func_write_words(offset, &v, 1);
 }
 
-bool flash_func_write_words(uint32_t, uint32_t *, uint8_t)
+// whole aligned ECC chunks only, each programmed at most once per erase; 0xFF chunks stay erased,
+// so the deferred lead words (first 0xFF, their data at PROTO_BOOT) are programmed once
+bool flash_func_write_words(uint32_t offset, uint32_t *v, uint8_t n)
 {
-    return false;
-}
-
-uint32_t flash_func_sector_size(uint32_t)
-{
-    return 0;
-}
-
-bool flash_func_is_erased(uint32_t)
-{
+    const uint32_t len = n * 4U;
+    if (!nor_ok || (offset % N6_ECC_CHUNK) != 0 || (len % N6_ECC_CHUNK) != 0 ||
+        offset >= N6_APP_SLOT_SIZE || len > N6_APP_SLOT_SIZE - offset) {
+        return false;
+    }
+    app_copy_valid = false;
+    const uint8_t *src = (const uint8_t *)v;
+    for (uint32_t c = 0; c < len; c += N6_ECC_CHUNK) {
+        const uint32_t ofs = offset + c;
+        bool erased = true;
+        for (uint8_t i = 0; i < N6_ECC_CHUNK; i++) {
+            erased = erased && src[c + i] == 0xFF;
+        }
+        if (erased) {
+            continue;
+        }
+        if (chunk_is_used(ofs)) {
+            return false;
+        }
+        const uint32_t page = ofs & ~(N6_PAGE_SIZE - 1);
+        if (wpage.present != 0 && wpage.offset != page && !flush_page()) {
+            return false;
+        }
+        wpage.offset = page;
+        memcpy(&wpage.data[ofs - page], &src[c], N6_ECC_CHUNK);
+        wpage.present |= 1U << ((ofs - page) / N6_ECC_CHUNK);
+        chunk_set_used(ofs);
+    }
     return true;
 }
 
-bool flash_func_erase_sector(uint32_t, bool)
+uint32_t flash_func_sector_size(uint32_t sector)
 {
-    return false;
+    return sector < N6_APP_SLOT_SIZE / N6_SECTOR_SIZE ? N6_SECTOR_SIZE : 0;
+}
+
+bool flash_func_is_erased(uint32_t sector)
+{
+    if (flash_func_sector_size(sector) == 0 || !flush_page()) {
+        return false;
+    }
+    for (uint32_t ofs = 0; ofs < N6_SECTOR_SIZE; ofs += sizeof(rcache.data)) {
+        rcache.offset = sector * N6_SECTOR_SIZE + ofs;
+        rcache.valid = nor_read(rcache.offset, rcache.data, sizeof(rcache.data));
+        if (!rcache.valid) {
+            return false;
+        }
+        for (const uint32_t w : rcache.data) {
+            if (w != 0xFFFFFFFFU) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+bool flash_func_erase_sector(uint32_t sector, bool force_erase)
+{
+    if (flash_func_sector_size(sector) == 0 || !nor_ok || !flush_page()) {
+        return false;
+    }
+    app_copy_valid = false;
+    rcache.valid = false;
+    // a block read as erased may still hold chunks programmed with 0xFF: --force-erase erases it
+    if (AP_BOOTLOADER_ALWAYS_ERASE || force_erase || !flash_func_is_erased(sector)) {
+        uint32_t delay_ms, timeout_ms;
+        if (!nor.start_sector_erase(N6_APP_NOR_OFFSET / N6_SECTOR_SIZE + sector, delay_ms, timeout_ms)) {
+            return false;
+        }
+        const uint32_t start_ms = AP_HAL::millis();
+        thread_sleep_ms(delay_ms);
+        while (nor.is_device_busy()) {
+            if (AP_HAL::millis() - start_ms > timeout_ms) {
+                return false;
+            }
+            thread_sleep_ms(5);
+        }
+        if (nor.last_erase_failed()) {
+            return false;
+        }
+    }
+    memset(&chunk_used[sector * N6_SECTOR_SIZE / N6_ECC_CHUNK / 32], 0, N6_SECTOR_SIZE / N6_ECC_CHUNK / 8);
+    return true;
+}
+
+// AXISRAM3-6 out of shutdown (SRAMSD cleared, read back), then clocks for them and AXISRAM7 (no SRAMSD)
+// in RCC_MEMENR (RM0486 10.4); an access before hangs the bus
+static bool app_ram_enable(void)
+{
+    RCC->AHB2ENSR = RCC_AHB2ENSR_RAMCFGENS;
+    (void)RCC->AHB2ENR;
+    RAMCFG_TypeDef *const rams[] { RAMCFG_SRAM3_AXI, RAMCFG_SRAM4_AXI, RAMCFG_SRAM5_AXI, RAMCFG_SRAM6_AXI };
+    for (auto *ram : rams) {
+        ram->CR &= ~RAMCFG_CR_SRAMSD;
+        if ((ram->CR & RAMCFG_CR_SRAMSD) != 0) {
+            return false;
+        }
+    }
+    // the set alias MEMENSR has MEMENR's bit layout
+    const uint32_t en = RCC_MEMENSR_AXISRAM3ENS | RCC_MEMENSR_AXISRAM4ENS | RCC_MEMENSR_AXISRAM5ENS |
+                        RCC_MEMENSR_AXISRAM6ENS | RCC_MEMENSR_CACHEAXIRAMENS;
+    RCC->MEMENSR = en;
+    return (RCC->MEMENR & en) == en;
+}
+
+bool stm32n6_load_app(void)
+{
+    if (!flush_page()) {
+        return false;
+    }
+    if (app_copy_valid) {
+        return true;
+    }
+    if (!app_ram_enable()) {
+        return false;
+    }
+    // 2 MB at 50 MHz in 1-line SPI: about 0.35 s
+    if (!nor_read(0, (void *)FLASH_LOAD_ADDRESS, N6_APP_SLOT_SIZE)) {
+        return false;
+    }
+    SCB_CleanDCache();
+    app_copy_valid = true;
+    return true;
+}
+
+void stm32n6_stop_peripherals(void)
+{
+#if HAL_USE_SERIAL_USB == TRUE
+    // usbStop also puts OTGPHY1CKREFSEL back to its reset value (ES0620 ES_28)
+    usbDisconnectBus(serusbcfg1.usbp);
+    sduStop(&SDU1);
+    usbStop(serusbcfg1.usbp);
+#endif
+#if defined(BOOTLOADER_DEV_LIST) && HAL_USE_SERIAL == TRUE
+    for (const auto &uart : uarts) {
+#if HAL_USE_SERIAL_USB == TRUE
+        if (uart == (BaseChannel *)&SDU1) {
+            continue;
+        }
+#endif
+        sdStop((SerialDriver *)uart);
+    }
+#endif
+    // waits for BUSY = 0 before clearing EN (ES0620 ES_62/64); the flash is only ever in 1-line SPI
+#if STM32_WSPI_USE_XSPI1
+    wspiStop(&WSPID1);
+#endif
+#if STM32_WSPI_USE_XSPI2
+    wspiStop(&WSPID2);
+#endif
+#if STM32_WSPI_USE_XSPI3
+    wspiStop(&WSPID3);
+#endif
 }
 #else
 // page at which the main firmware starts
@@ -290,8 +531,9 @@ bool flash_write_buffer(uint32_t address, const uint32_t *v, uint8_t nwords)
 uint32_t get_mcu_id(void)
 {
 #if defined(STM32N6)
-    // TODO(N6 J5): DBGMCU needs ck_sys_dbg (DBGMCU_CR.DBGCLKEN, RM0486 78) and reads wrong on rev B (ES_6)
-    return 0;
+    // DBGMCU_IDCODE needs the debug clock and reads wrong on rev B (ES0620 ES_6): DEV_ID of the
+    // RM0486 78 encoding, REV_ID the boot ROM's revision word (as ST's HAL_GetREVID reads it)
+    return ((*(const volatile uint32_t *)REVID_BASE & 0xFFFFU) << 16) | STM32_N6;
 #else
     return *(uint32_t *)DBGMCU_BASE;
 #endif

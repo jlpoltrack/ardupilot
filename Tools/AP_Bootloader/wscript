@@ -10,7 +10,8 @@ def build(bld):
         bld.recurse('../../libraries/AP_IOMCU/bootloader')
         return
 
-    if bld.env.EXT_FLASH_SIZE_MB:
+    # an STM32N6 bootloader (FSBL) keeps the app in the boot NOR, through AP_FlashIface_MX25UM
+    if bld.env.EXT_FLASH_SIZE_MB or bld.env.BOOTLOADER_FSBL_HEADER:
         flashiface_lib = ['AP_HAL', 'AP_FlashIface', 'AP_HAL_Empty']
     else:
         flashiface_lib = []
