@@ -95,8 +95,6 @@ mcu = {
         'STM32N6': '1',
         # no internal flash
         'HAL_NO_FLASH_SUPPORT': '1',
-        # TODO(N6): RTC backup registers are in TAMP (clock and write access not ported)
-        'AP_FASTBOOT_ENABLED': '0',
         # ARMv8-M-ML-ALT port options (docs/stm32n6/core-m55.md): lazy FPU stacking, no static
         # MPU setup, stack overflow through CH_CFG_STACK_OVERFLOW_HOOK instead of PSPLIM
         'PORT_USE_FPU_FAST_SWITCHING': '1',
