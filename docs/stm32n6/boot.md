@@ -75,6 +75,21 @@ Researcher study, documents and code only, no measurements. **Recommendation: th
 - Board measurements that settle it: CPUInfo and loop time with code in AXISRAM3-6, AXISRAM1/2, ITCM and (for comparison) XIP; 2 MB copy time in 1-line mode; free RAM; software and watchdog reset with the flash left in octal mode; `SYSCFG_NPU_ICNCR` interleaving at reset; cache sizes (CCSIDR).
 - Macronix MX25UM51245G datasheet now in `vendor/mx25um51245g-nor/` (sector sizes, erase times, endurance, 1-line clock limit, dummy cycles to be extracted).
 
+## External flash: MX25UM51245G (datasheet v1.6, `vendor/mx25um51245g-nor/`)
+
+Nucleo part `MX25UM51245GXDI00` (MB1940 schematic): 24-ball BGA, 200 MHz, ships in 1-line SPI ("Default x1I/O", p.103).
+
+- 64 MB; 4 KB sectors, 64 KB blocks (no 32 KB erase), 256 B pages. ID `C2 80 3A`; SFDP (JESD216D) supported.
+- No 3/4-byte address mode: the opcode picks the width. 1-line 3-byte `03/0B/02/20/D8` reach the first 16 MB only (inferred from the tables); 4-byte `13/0C/12/21/DC`. Octal commands always take 4 address bytes. The ROM's `0B` 24-bit read keeps the FSBL in the first 16 MB.
+- Times typ/max: sector erase 25/400 ms, block 220/2000 ms, chip 150/300 s, page program 0.15/0.75 ms. 100k cycles, 20 years at 55 °C.
+- 1-line: `03` to 66 MHz, `0B/0C` to 133 MHz with 8 dummy cycles. Octal STR and DTR to 200 MHz with 20 dummy cycles (CR2 0x300 DC=000, default; 16 cycles at 173 MHz, 8 at 86 MHz). DTR always drives DQS; DTR start address even.
+- Octal entry: WREN, WRCR2 (0x72) address 0, 01 = STR, 10 = DTR, via 00 when switching. Volatile: any reset or power cycle returns to 1-line, unless the OTP DEFSOPI#/DEFDOPI# bits (CR2 0x40000000) are burned. **Never burn them** (the ROM reads in 1-line).
+- Reset: RESET# low ≥ 10 µs, or `66h`+`99h` (octal: `66 99`, `99 66`). Recovery 35 µs idle, up to 12 ms mid sector erase, 25 ms mid block erase. Power-up ready 1.5 ms after VCC.
+- Suspend `B0h`/resume `30h` (octal second byte 4F/CF), ≤ 25 µs latency; reads allowed except the busy sector. No multi-bank/RWW.
+- Silent failures: program/erase ignored without WEL, on a protected block, or while WIP; only Security Register P_FAIL/E_FAIL record it. Block protection off at power-up (BP=0); WPSEL and T/B are OTP: never write.
+- On-chip ECC with error reporting; CRC check OTP-disabled.
+- Code-fetch cost estimate, 32-byte line: octal DTR 200 MHz ≈ 39 clocks ≈ 0.2 µs ≈ 120 CPU cycles at 600 MHz; 1-line `0C` at 133 MHz ≈ 304 clocks ≈ 2.3 µs ≈ 1370 cycles. 2 MB copy at 1-line 133 MHz ≈ 0.13 s, if XSPI reaches 133 MHz without the HSLV fuse (unverified).
+
 ## Unresolved
 
 - Download buffer 0x34108000 (UM Table 19) vs 0x34180000 (figures, linker scripts). Phase 1 links the dev-boot image at 0x34180400 (UM3234 3.9.2 fig. 8 and ST's linker scripts agree), so the same address serves a later FSBL.

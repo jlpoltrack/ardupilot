@@ -35,4 +35,6 @@ Everything here is unverified until run on a Nucleo-N657X0-Q. Add a line when a 
 - [ ] ArduPilot boots and talks MAVLink over the VCP.
 - [ ] ES_28 clock-mux restore makes software reset reliable.
 - [ ] MX25UM51245G works through `AP_FlashIface` in octal DTR.
+- [ ] Flash reads `C2 80 3A`, and CR2 0x40000000 shows the default-mode OTP bits unburned (powers up in 1-line).
+- [ ] Highest XSPI 1-line clock without the HSLV fuse; 2 MB copy time.
 - [ ] Boot ROM loads an unsigned (`-nk`) FSBL from flash.
