@@ -50,6 +50,7 @@ The HSE rows are derived, not from ST code.
 - Timers: no x2 rule. Kernel clock = sys_bus_ck / TIMPRE (1, 2, 4, 8) for all APB1/APB2 timers; 400 MHz at TIMPRE /1.
 - Both sources must be running during a clock-mux switch (ES_29).
 - In use (Phase 5): IC19 = PLL1 / 15 = 80 MHz for FDCAN (IC19CFGR written whole, IC19SEL resets to PLL4; enabled with IC1/2/6/11, then CCIPR3 FDCANSEL = 2). USB PHY reference: CCIPR6 OTGPHY1SEL = 0, OTGPHY1CKREFSEL = 1, `RCC_HSECFGR.HSEDIV2SEL` = 1 (hse_div2_osc_ck = HSE / 2 = 24 MHz), set by the USB driver at start and undone at stop. `PWR_SVMCR3.USB33SV` set by the USB driver too.
+- In use (Phase 4): IC3 = PLL1 / 24 = 50 MHz for XSPI2 (`STM32_IC3_DIV`; IC3CFGR written whole, IC3SEL 0 = PLL1; RM0486 14.10.29). IC3 runs and CCIPR6 XSPI2SEL = 2 (ic3_ck) is written only when the WSPI driver uses XSPI2, after IC3 is enabled (ES_29); XSPI1SEL and XSPI3SEL are left untouched, so XSPI1SEL stays at its reset value for ES_28. Limit 200 MHz (DS14791 Tables 91-93; RM0486 Table 76 has no XSPI row), checked at build time. 50 MHz is the owner's choice for 1.8 V pads in degraded mode (`VDDIO3VRSEL` 0, no HSLV fuse): DS14791 Table 91 rates SDR at 140 MHz (3.3 V) or 185 MHz (1.8 V) and gives no figure for degraded mode. `PWR_SVMCR3.VDDIO3SV` (port 2, PN) or `VDDIO2SV` (port 1, PO/PP) is set in `hal_lld_init` for the ports in use.
 
 ## Sleep and debug
 

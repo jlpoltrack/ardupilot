@@ -56,6 +56,17 @@ SPI and I2C (2026-12-05, peripherals.md "SPI and I2C"):
 - [ ] Highest XSPI 1-line clock without the HSLV fuse; 2 MB copy time.
 - [ ] Boot ROM loads an unsigned (`-nk`) FSBL from flash.
 
+## Phase 4 (XSPI driver)
+
+Values and sources in peripherals.md (XSPI) and boot.md (XSPI driver). Never burn `HSLV_VDDIO3`; never leave the flash in octal mode.
+
+- [ ] Meter, board unpowered: flash RESET# (U3 ball A4) goes only to TP7, not to NRST or an MCU pin. If so, a stuck flash can only be reset by `66h`+`99h` or a power cycle.
+- [ ] At FSBL entry (flash boot, debugger attached at the first instruction) and at `main` in dev boot: dump `RCC_CCIPR6` (0x56028158 secure), `XSPIM_CR` (0x5802B400 secure), `RCC_AHB5ENR` and `XSPI1_CR`. Expected from the ROM: XSPI1 enabled and swapped to port 2 (`XSPIM_CR.MODE` 1); record XSPI1SEL. After `wspiStart`: `XSPIM_CR` 0, CCIPR6 XSPI2SEL 2, XSPI1SEL unchanged, `RCC_IC3CFGR` 0x00170000, `RCC_DIVENR.IC3EN` 1, `PWR_SVMCR3.VDDIO3SV` 1 and `VDDIO3VRSEL` 0.
+- [ ] JEDEC ID: `wspiReceive` of `9Fh` (1-line command and data, 3 bytes) returns `C2 80 3A`, with `MTYP` Macronix, `DEVSIZE` 25, prescaler 1 (50 MHz). Scope PN6: 50 MHz clock, NCS (PN1) high between commands.
+- [ ] 50 MHz 1-line reliability in degraded I/O mode (VDDIO3VRSEL 0 with 1.8 V pads): read the first 2 MB with `0Ch` (8 dummy cycles) 100 times and compare CRCs; watch edges on PN6/PN3 with a scope. If it fails, note the highest prescaler that works.
+- [ ] Interrupt paths: a read longer than 64 bytes (FIFO refills, `Vector2EC` fires several times), a read of 1-3 bytes, a page program of 256 bytes (write FIFO refills; if the CPU is held off, the XSPI should stall the clock rather than underrun: the RM does not say, so check the written data), a command without data (`06h` WREN completes and `05h` shows WEL), and an address beyond DEVSIZE (TEF: `wspiReceive` returns an error, the next command works).
+- [ ] `wspiStop` then `wspiStart` again, and `wspiStart` in READY state with a new prescaler: commands still work.
+
 ## Phase 3 memory (TCM, caches, MPU)
 
 - [ ] `SYSCFG_CM55TCMCR` (0x56008008) reads 0x00000087 in dev boot after power-on, i.e. the boot ROM has not written it, and is writable then (with `RCC_APB4ENSR2` bit 0 set first).

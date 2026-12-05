@@ -19,6 +19,7 @@
 | IWDG (59) | ArduPilot `watchdog.c` | identical core | Base address table, reset cause. |
 | RNG (47) | direct (`board.c`) | minor | Done: configuration C written under CONDRST (AN4230's N6 values need a 48 MHz clock the N6 cannot give the RNG), see [ADC, RNG, RTC backup registers](#adc-rng-rtc-backup-registers). |
 | ETH (76) | MACv2 | minor-moderate | Two queues, gigabit. Later. |
+| XSPI1-3 (28), XSPIM (29) | XSPIv1, new, from OCTOSPIv1 (H7) | moderate | Done for WSPI by interrupt: see [XSPI](#xspi-external-nor). New CR/DCR1 fields, no SIOO, no clock mode 3, XSPIM I/O manager. `AP/WSPIDevice.cpp` reads `OCTOSPI_SR_BUSY` from `ospi`: needs the `xspi` field. |
 
 ## DMA
 
@@ -156,6 +157,20 @@ Done 2026-12-05 (ChibiOS `4af40fd9b`, `0d6c4e446`; ArduPilot `AP_HAL_ChibiOS:`, 
 - **Signal levels**: 3.3 V only, default and high speed. No UHS-I (the 1.8 V switch needs a level shifter and `SDMMC_POWER.VSWITCH` handling that the driver lacks).
 - **Nucleo**: SDMMC2 4-bit on Morpho CN3 (fitted; UM3417 8.6, Table 20): CK PC2 (pin 3), CMD PC3 (pin 25), D0 PC4 (pin 13), D1 PC5 (pin 15), D2 PC0 (pin 17), D3 PE4 (pin 21), all AF11 (DS14791, `STM32N657xx.py`), the pins ST's DK example uses. 3V3 on CN3 pin 16, GND on pins 19, 20, 22. These six pins are the VDDIO5 group (CN3 pin 31), fed from the board's 3.3 V VDDIO supply (UM3417 power tree), VDDIO5VRSEL left at 0 (3.3 V range), VDDIO5SV set at startup (`hal_lld_iocomp_init`). The board has no card socket: a microSD breakout with pull-ups on CMD and D0-D3 is wired to CN3 (the hwdef also turns on the internal pull-ups, as for every SDMMC board). PC3/PC4 in UM3417's USB-PD table belong to the ST-LINK MCU, not the N657. SDMMC1 was not used: its D1/D3 (PC9/PC11) are on CN2, not fitted, and its CMD (PH2) is the hwdef's FDCAN1 TX.
 - **Pin speed**: the generator's default (medium), as the H7 SDMMC boards. With wires to a breakout, 50 MHz may need `BRD_SD_SLOWDOWN`.
+
+## XSPI (external NOR)
+
+Done 2026-12-05 (ChibiOS `66f44471e` driver, `2ee6a2ea6` platform; builds only, nothing run). Owner decisions and the NOR layout in boot.md (XSPI driver); board checks in hardware-checks.md (Phase 4).
+
+- **Driver**: new `LLD/XSPIv1/hal_wspi_lld.{c,h}`, from `OCTOSPIv1`, WSPI API unchanged (`wspiCommand/Send/Receive`, `wspiMapFlash`). Instances XSPI1-3 (`STM32_WSPI_USE_XSPIx`), IRQs 170-172 (`Vector2E8/2EC/2F0`), CMSIS secure aliases. Config fields `cr` (only CSSEL, MSEL, NOPREF, NOPREF_AXI are taken), `dcr1`-`dcr4`; the driver field is `xspi` (was `ospi`). `STM32_DCR1_MTYP_MACRONIX` (MTYP 001), 6-bit CSHT, DEVSIZE = 2^(n+1) bytes. No `STM32_DCR1_CK_MODE`: clock mode 3 does not exist on the XSPI, so `WSPIDEV_MODE3` fails at compile time. `WSPI_CFG_SIOO` (CCR bit 31) is masked off: reserved on the XSPI.
+- **Data by interrupt, no DMA**: FIFO threshold 32 bytes (half of 64). Read: FTIE on, the ISR drains `SR.FLEVEL` bytes per interrupt. Write: the FIFO is filled before returning to the HAL (the first DR write starts the transfer, RM0486 28.4.10), FTIE refills it. TCF with no bytes left calls `_wspi_isr_code`; TCF while bytes remain is left set so the interrupt comes back. Commands without data finish on TCF the same way (`wspiCommand` waits for the interrupt). TEF (address beyond DEVSIZE) aborts and calls `_wspi_error_code`. Each operation first waits for BUSY = 0 (FMODE, CCR, TCR, DCRx are writable only then).
+- **Stop and abort**: `wspiStop` waits for BUSY = 0 before clearing EN (ES0620 ES_62/64); aborts are preceded by a DSB and bounded to 1 ms (`halRegWaitAllClear32X`). Unmap: DSB, ABORT, clear flags (RM0486 28.4.21).
+- **XSPIM**: at `wspiInit`, if `XSPIM_CR` differs from `STM32_WSPI_XSPIM_CR` (direct mode by default), every XSPI whose clock is on is idled (abort when BUSY, EN = 0, RCC reset) and the XSPIM is reset and written (it may change only with all XSPIs off, RM0486 29.4.3). Not done when the setting already matches, so a system running from another XSPI is not disturbed. XSPI3 is allowed only in multiplexed mode (direct mode leaves it no port). The XSPIM clock stays on.
+- **Fixes over OCTOSPIv1** (H7 `LLD/OCTOSPIv1` left unchanged): SSHIFT/DHQC per instance (OCTOSPIv1 builds WSPID2's from OCTOSPI1's settings); the prescaler is set on every `wspiStart`, so a restart in READY state (as `WSPIDevice.cpp` does) no longer writes an uninitialised value to DCR2.
+- **Clocks and supplies**: see clocks-power.md (IC3 50 MHz, CCIPR6 XSPI2SEL, VDDIO3SV).
+- **RIF: none needed.** XSPI1/2/3 and XSPIM are RISUP 86/87/88/89 (RM0486 Table 20), slaves only, not in the RIMU master list (Table 22). The RIFSC resets all RISUPs to SEC = 0, which grants secure and nonsecure access (RM0486 6.3.1, 6.4.2), so the secure CPU reaches the registers as with UART and SPI. Not covered: the memory-mapped window (RISAF on the XSPI ports) and DMA (would need `dma3RIFInit` and the HPDMA secure mode), both unused.
+- **Not done**: DMA, octal, DTR/DQS, the delay-block calibration (SDR at 50 MHz needs none), memory-mapped mode beyond porting the code (untested; not used: no XIP), HyperBus, `chibios_hwdef.py` XSPI labels and `WSPIDevice.cpp`.
+- **Nucleo pins** (XSPIM port 2, AF9, `STM32N657xx.py`): PN1 NCS1, PN6 CLK, PN2 IO0, PN3 IO1 for 1-line; PN4/5/8-11 IO2-7 and PN0 DQS0 for octal later; PN7 (NCLK) unused. The board file sets none of them: the hwdef must.
 
 ## Order of work (smallest first)
 

@@ -90,8 +90,29 @@ Nucleo part `MX25UM51245GXDI00` (MB1940 schematic): 24-ball BGA, 200 MHz, ships 
 - On-chip ECC with error reporting; CRC check OTP-disabled.
 - Code-fetch cost estimate, 32-byte line: octal DTR 200 MHz ≈ 39 clocks ≈ 0.2 µs ≈ 120 CPU cycles at 600 MHz; 1-line `0C` at 133 MHz ≈ 304 clocks ≈ 2.3 µs ≈ 1370 cycles. 2 MB copy at 1-line 133 MHz ≈ 0.13 s, if XSPI reaches 133 MHz without the HSLV fuse (unverified).
 
+## XSPI driver (Phase 4, ChibiOS `LLD/XSPIv1`)
+
+Done 2026-12-05 (ChibiOS `66f44471e`, `2ee6a2ea6`; builds only, nothing run). Driver details in peripherals.md (XSPI); board checks in hardware-checks.md (Phase 4).
+
+Owner decisions (2026-12-05):
+
+- The app and bootloader own **XSPI2 on port 2**, the XSPIM in direct mode (the ROM leaves XSPI1 swapped onto port 2; the driver resets the XSPIM when it finds it so).
+- **Kernel clock IC3 = PLL1 / 24 = 50 MHz** (clocks-power.md).
+- **1-line SDR only** in v1: no octal, no DTR, no DQS, no memory-mapped mode.
+- **Never burn the `HSLV_VDDIO3` fuse; `PWR_SVMCR3.VDDIO3VRSEL` stays 0.** The 1.8 V flash then runs the port-2 pads in degraded mode, which is why the clock stays at 50 MHz. ST's Cube FSBL template sets VDDIO3VRSEL to 1 even when built with `NO_OTP_FUSE`; we do not.
+- **Never leave the flash in octal mode.** Any code that switches it (WRCR2) must switch back before a reset or jump, so the ROM always finds it in 1-line.
+
+NOR layout (64 MB MX25UM51245G):
+
+| Offset | Size | Use |
+|---|---|---|
+| 0x000000 | 256 KB | FSBL1: ArduPilot bootloader with the ROM header |
+| 0x040000 | 768 KB | FSBL2: reserved (the ROM's second-copy offset) |
+| 0x100000 | 2 MB (to 0x2FFFFF) | App image, copied to 0x34200000 |
+| 0x300000 | 2 x 64 KB | Parameter storage, two blocks |
+
 ## Unresolved
 
 - Download buffer 0x34108000 (UM Table 19) vs 0x34180000 (figures, linker scripts). Phase 1 links the dev-boot image at 0x34180400 (UM3234 3.9.2 fig. 8 and ST's linker scripts agree), so the same address serves a later FSBL.
 - OTP word that disables serial-boot interfaces: UM says CONFIG_11, RM says CONFIG_2.
-- ROM uses XSPI1 swapped to port 2; Cube uses XSPI2 on port 2. Which instance the app should own.
+- Decided 2026-12-05: the ROM uses XSPI1 swapped to port 2; we use XSPI2 on port 2, as Cube does (XSPI driver above). Left: whether the bootloader must hand XSPI1 and XSPI1SEL back to their reset state before a software reset (ES_28), part of the Phase 4 ES_28 restore.

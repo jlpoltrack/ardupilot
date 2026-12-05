@@ -74,7 +74,7 @@ Hooks the copter build for `Nucleo-N657X0-Q` uses. Everything is keyed on the MC
   - `sdcard.cpp`: N6 takes the H7 branch (AXI SRAM bounce buffer, `AP_FATFS_MAX_IO_SIZE` then `MIN`). `malloc.c`: `malloc_axi_sram` uses flag 4 on N6; `mem_is_dma_safe` on N6 accepts filesystem buffers only in flag-4 regions with 32-byte aligned address and size (other N6 DMA unchanged). `Util.cpp`: `MEM_FILESYSTEM` from AXI SRAM on N6. `bouncebuffer.c` already had N6 in its H7 cache paths. `CrashDump_SD.cpp` needs nothing: it builds only with `AP_CRASHDUMP_FATFS_ENABLED`, off on N6.
   - `stm32n6_mcuconf.h`: `STM32_IRQ_SDMMC1/2_PRIORITY` (needed by every N6 build: the platform's ISR file includes the SDMMC handlers), SDC timeouts and options as H7, `STM32_SDC_MAX_CLOCK` 50 MHz.
   - Board hwdef: SDMMC2 pins plus `FATFS_HAL_DEVICE SDCD2` and `HAL_OS_FATFS_IO 1`, as H7 SDMMC2 boards.
-- Not done, no driver in the N6 platform yet: the XSPI hooks listed above.
+- Not done: the XSPI hooks listed above. The ChibiOS driver exists since 2026-12-05 (`LLD/XSPIv1`, peripherals.md XSPI): `WSPIDevice.cpp` must use the driver's `xspi` field and `XSPI_SR_BUSY`, and `stm32n6_mcuconf.h` gets `STM32_WSPI_USE_XSPI2` from the hwdef (IC3, XSPISEL and the other WSPI settings have defaults in ChibiOS).
 
 ## Bootloader (`Tools/AP_Bootloader/`)
 
