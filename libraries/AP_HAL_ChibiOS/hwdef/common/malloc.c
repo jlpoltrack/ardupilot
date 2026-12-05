@@ -56,7 +56,7 @@ static memory_heap_t heaps[NUM_MEMORY_REGIONS];
 
 #define MIN_ALIGNMENT 8U
 
-#if defined(STM32H7)
+#if defined(STM32H7) || defined(STM32N6)
 #define DMA_ALIGNMENT 32U
 #else
 #define DMA_ALIGNMENT 8U

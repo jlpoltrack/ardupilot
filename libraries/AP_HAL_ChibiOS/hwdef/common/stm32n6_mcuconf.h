@@ -95,6 +95,13 @@
 #define STM32_AXISRAM6_ENABLED              TRUE
 
 /*
+ * MPU region for DMA buffers and DMA3 link lists: AHBSRAM1/2, non-cacheable (board.c).
+ */
+#define STM32_NOCACHE_MPU_REGION_1          MPU_REGION_5
+#define STM32_NOCACHE_MPU_REGION_1_BASE     0x38000000U
+#define STM32_NOCACHE_MPU_REGION_1_LIMIT    0x38007FFFU
+
+/*
  * IRQ system settings.
  */
 #define STM32_IRQ_EXTI0_PRIORITY            6

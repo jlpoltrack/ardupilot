@@ -269,6 +269,60 @@ static void stm32_gpio_init(void) {
 
 #endif //!STM32F100_MCUCONF
 
+#if defined(STM32N6)
+/*
+  check the TCM split this image is linked for; the loader or bootloader applies it, as the sizes
+  are write-once until power-on reset and taken by the core at reset (RM0486 16.1.3, 10.3.2)
+ */
+static void stm32n6_tcm_check(void)
+{
+  MEMSYSCTL->ITCMCR |= MEMSYSCTL_ITCMCR_EN_Msk;
+  MEMSYSCTL->DTCMCR |= MEMSYSCTL_DTCMCR_EN_Msk;
+
+  RCC->APB4ENSR2 = RCC_APB4ENSR2_SYSCFGENS;
+  (void)RCC->APB4ENR2;
+
+  // the wait-state disable bits must stay clear for extended TCM (DS14791 Table 25)
+  const uint32_t mask = SYSCFG_CM55TCMCR_CFGDTCMSZ_Msk | SYSCFG_CM55TCMCR_CFGITCMSZ_Msk |
+                        SYSCFG_CM55TCMCR_DTCMWSDISABLE_Msk | SYSCFG_CM55TCMCR_ITCMWSDISABLE_Msk;
+  // the sizes the core runs with, same encoding (PM0273 6.8.5)
+  const uint32_t itcm_sz = (MEMSYSCTL->ITCMCR & MEMSYSCTL_ITCMCR_SZ_Msk) >> MEMSYSCTL_ITCMCR_SZ_Pos;
+  const uint32_t dtcm_sz = (MEMSYSCTL->DTCMCR & MEMSYSCTL_DTCMCR_SZ_Msk) >> MEMSYSCTL_DTCMCR_SZ_Pos;
+  if ((SYSCFG->CM55TCMCR & mask) == HAL_CM55TCMCR_SIZE &&
+      ((dtcm_sz << 4) | itcm_sz) == HAL_CM55TCMCR_SIZE) {
+    return;
+  }
+  // linked for another split: the ITCM, DTCM or FLEXRAM it uses is not there. Stop
+  // before the ITCM copy; a debugger finds the PC here (docs/stm32n6/memory-security.md)
+  while (true) {
+  }
+}
+
+/*
+  PMSAv8 MPU: AHBSRAM non-cacheable for DMA buffers and DMA3 link lists, as SRAM4 on H7.
+  Elsewhere the default map applies: peripherals are Device-nGnRE and execute-never (PM0273 4.2.5)
+ */
+static void stm32n6_mpu_init(void)
+{
+  mpuDisable();
+  // drop regions left by the boot ROM or a bootloader
+  const uint32_t nregions = MPU_TYPE_DREGION(MPU->TYPE);
+  for (uint32_t i = 0; i < nregions; i++) {
+    MPU->RNR = i;
+    MPU->RLAR = 0;
+  }
+  // attribute 2 is normal non-cacheable in the port's MAIR0 value
+  MPU->MAIR[0] = PORT_MPU_MAIR0_INIT;
+  MPU->MAIR[1] = PORT_MPU_MAIR1_INIT;
+  mpuConfigureRegion(STM32_NOCACHE_MPU_REGION_1,
+                     MPU_RBAR_BASE(STM32_NOCACHE_MPU_REGION_1_BASE) | MPU_RBAR_SH_NO |
+                     MPU_RBAR_AP_RW_RW | MPU_RBAR_XN,
+                     MPU_RLAR_LIMIT(STM32_NOCACHE_MPU_REGION_1_LIMIT) | MPU_RLAR_ATTRINDX(2U) |
+                     MPU_RLAR_ENABLE);
+  mpuEnable(MPU_CTRL_PRIVDEFENA);
+}
+#endif // STM32N6
+
 /**
  * @brief   Early initialization code.
  * @details This initialization must be performed just after stack setup
@@ -278,6 +332,10 @@ static void stm32_gpio_init(void) {
  * You can rely on: 1) const variables or tables 2) flash code 3) automatic variables
  */
 void __early_init(void) {
+#if defined(STM32N6)
+  stm32n6_tcm_check();
+  stm32n6_mpu_init();
+#endif
 #if !defined(STM32F1)
   stm32_gpio_init();
 #endif
