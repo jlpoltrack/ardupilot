@@ -55,11 +55,18 @@ def tcm_split(itcm_kb, dtcm_kb):
         (0x30000000 + _DTCM_STACKS_KB * 1024, dtcm_kb - _DTCM_STACKS_KB, 2),  # DTCM after the stacks
         (0x38000400, 31, 1),   # AHBSRAM1+2 after the DMA3 link window, non-cacheable
     ]
+    # bootloader (FSBL): clear of the boot ROM context and the FSBL window in AXISRAM2, of the
+    # app image (AXISRAM3-7, off at reset) and of FLEXRAM and extended DTCM (before the split is applied)
+    ram_map_bootloader = [
+        (0x34064000, 624, 4),  # AXISRAM1: data, bss, heap; same start as the app (HAL_RAM0_START)
+        (0x30000000 + _DTCM_STACKS_KB * 1024, 128 - _DTCM_STACKS_KB, 2),  # base DTCM after the stacks
+        (0x38000400, 31, 1),   # AHBSRAM1+2 after the DMA3 link window, non-cacheable
+    ]
     return {
         'RAM_MAP': ram_map,
-        # TODO(N6): external flash (XSPI) layout and bootloader (FSBL) RAM map not designed yet
+        # the app is linked into RAM_IMAGE, there is no external-flash (XIP) variant
         'RAM_MAP_EXTERNAL_FLASH': ram_map,
-        'RAM_MAP_BOOTLOADER': ram_map,
+        'RAM_MAP_BOOTLOADER': ram_map_bootloader,
         # ITCM for interrupt handlers and __FASTRAMFUNC__/__RAMFUNC__ code, first 1 KB unused as on H7
         'INSTRUCTION_RAM': (0x10000400, itcm_kb - 1),
         # DTCM start for the main and process stacks
@@ -113,6 +120,13 @@ mcu = {
     # Tools/scripts/stm32n6_devboot_load.sh (dev boot) powers them before the load
     'RAM_IMAGE': (0x34200000, 2048),
     'LINKER_CONFIG': 'common_n657_ram.ld',
+
+    # bootloader as the boot ROM's FSBL: the ROM copies it with its 1 KB header to 0x34180000 (UM3234
+    # 3.4); 255 KB keeps the flashed image within 256 KB, clear of the FSBL2 copy at NOR offset 0x40000
+    'RAM_IMAGE_BOOTLOADER': (0x34180400, 255),
+    'LINKER_CONFIG_BOOTLOADER': 'common_n657_bl.ld',
+    # the bootloader .bin gets the boot ROM's v2.3 header (Tools/ardupilotwaf/stm32n6_fsbl.py)
+    'BOOTLOADER_FSBL_HEADER': True,
 
     # external NOR on XSPI2 (port 2, the boot ROM's flash): memory-mapped window (RM0486 2.3.2),
     # and 4-byte address commands reach the Nucleo's 64 MB MX25UM51245G

@@ -865,9 +865,9 @@ class ChibiOSHWDef(hwdef.HWDef):
 
     def get_ram_image(self):
         '''get (address, size-kb) of the RAM the firmware image is loaded into and runs
-           from, on MCUs with no internal flash. None for all others and for bootloaders'''
+           from, on MCUs with no internal flash (RAM_IMAGE, RAM_IMAGE_BOOTLOADER). None for all others'''
         if self.is_bootloader_fw():
-            return None
+            return self.get_mcu_config('RAM_IMAGE_BOOTLOADER', False)
         return self.get_mcu_config('RAM_IMAGE', False)
 
     def get_flash_pages_sizes(self):
@@ -1207,8 +1207,12 @@ class ChibiOSHWDef(hwdef.HWDef):
             'FLASH_RESERVE_START_KB', default=16, type=int)
         f.write('\n// location of loaded firmware\n')
         ram_image = self.get_ram_image()
-        if ram_image is not None:
-            f.write('#define FLASH_LOAD_ADDRESS 0x%08x\n' % ram_image[0])
+        # no internal flash: the app runs from its RAM image, where a bootloader also checks and starts it
+        app_image = self.get_mcu_config('RAM_IMAGE', False)
+        if app_image is not None:
+            if flash_size > app_image[1]:
+                self.error("FLASH_SIZE_KB %u is larger than the %u KB app RAM image" % (flash_size, app_image[1]))
+            f.write('#define FLASH_LOAD_ADDRESS 0x%08x\n' % app_image[0])
         else:
             f.write('#define FLASH_LOAD_ADDRESS 0x%08x\n' % (0x08000000 + flash_reserve_start*1024))
         # can be no persistent parameters if no space allocated for them
@@ -1226,7 +1230,8 @@ class ChibiOSHWDef(hwdef.HWDef):
             f.write('#define __FASTRAMFUNC__ __attribute__ ((__section__(".fastramfunc")))\n')
             f.write('#define __RAMFUNC__ __attribute__ ((__section__(".ramfunc")))\n')
             f.write('#define PORT_IRQ_ATTRIBUTES __FASTRAMFUNC__\n')
-        elif ram_image is not None and self.get_mcu_config('INSTRUCTION_RAM') is not None:
+        elif (ram_image is not None and self.get_mcu_config('INSTRUCTION_RAM') is not None and
+              not self.is_bootloader_fw()):
             # RAM image: area 1 is the ITCM code, copied from the image at startup
             f.write('#define CRT0_AREAS_NUMBER 2\n')
             f.write('#define __FASTRAMFUNC__ __attribute__ ((__section__(".fastramfunc")))\n')
@@ -1273,6 +1278,9 @@ class ChibiOSHWDef(hwdef.HWDef):
             f.write('#define FLASH_BOOTLOADER_LOAD_KB %u\n' % self.get_config('FLASH_BOOTLOADER_LOAD_KB', type=int))
             f.write('#define FLASH_RESERVE_END_KB %u\n' % flash_reserve_end)
             f.write('#define APP_START_OFFSET_KB %u\n' % self.get_config('APP_START_OFFSET_KB', default=0, type=int))
+            if self.get_mcu_config('BOOTLOADER_FSBL_HEADER'):
+                # waf prefixes the bootloader .bin with the boot ROM's image header
+                self.env_vars['BOOTLOADER_FSBL_HEADER'] = 1
         f.write('\n')
 
         ram_reserve_start, ram0_start_address = self.get_ram_reserve_start()
@@ -1439,6 +1447,9 @@ class ChibiOSHWDef(hwdef.HWDef):
             if flash_size == 0:
                 flash_size = self.get_config('FLASH_SIZE_KB', type=int)
             flash_length = min(flash_size, self.get_config('FLASH_BOOTLOADER_LOAD_KB', type=int))
+            if ram_image is not None:
+                # the bootloader runs from its own RAM image
+                flash_length = ram_image[1]
             if not self.env_vars['EXT_FLASH_SIZE_MB'] and not self.signed_fw and flash_length < 128:
                 f.write('''
 #ifndef CH_CFG_USE_MEMCORE
@@ -1575,12 +1586,17 @@ class ChibiOSHWDef(hwdef.HWDef):
             # no internal flash: the image is loaded into RAM and runs in place
             self.env_vars['HAS_EXTERNAL_FLASH_SECTIONS'] = 0
             self.env_vars['FLASH_TOTAL'] = ram_image[1] * 1024
+            # not a flash image: no intel hex file at the flash address
+            self.env_vars['RAM_IMAGE_BUILD'] = 1
             regions = [
                 'ramimage (rx) : org = 0x%08x, len = %uK' % (ram_image[0], ram_image[1]),
                 'ram0  : org = 0x%08x, len = %u' % (ram0_start, ram0_len),
             ]
-            # optional regions: ITCM code, DTCM stacks, DMA3 link lists
-            for (name, key) in [('instram', 'INSTRUCTION_RAM'), ('dataram', 'DATA_RAM'), ('dma3ram', 'DMA3_RAM')]:
+            # optional regions: ITCM code (not in bootloaders), DTCM stacks, DMA3 link lists
+            optional = [('dataram', 'DATA_RAM'), ('dma3ram', 'DMA3_RAM')]
+            if not self.is_bootloader_fw():
+                optional.insert(0, ('instram', 'INSTRUCTION_RAM'))
+            for (name, key) in optional:
                 region = self.get_mcu_config(key)
                 if region is not None:
                     regions.append('%s : org = 0x%08x, len = %uK' % (name, region[0], region[1]))
@@ -1636,7 +1652,9 @@ INCLUDE common.ld
         dirpath = os.path.dirname(os.path.realpath(__file__))
 
         if self.is_bootloader_fw():
-            linker = 'common.ld'
+            linker = self.get_mcu_config('LINKER_CONFIG_BOOTLOADER')
+            if linker is None:
+                linker = 'common.ld'
         else:
             linker = self.get_mcu_config('LINKER_CONFIG')
         if linker is None:
