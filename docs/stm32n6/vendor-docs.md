@@ -10,6 +10,7 @@ Kept in `vendor/` at the repo root, excluded locally via `.git/info/exclude` (co
 | `vendor/um3234-boot-rom/` | UM3234 How to proceed with boot ROM on STM32N6 | PDF + `um3234.txt` (pdftotext) |
 | `vendor/pm0273-cortex-m55/` | PM0273 STM32 Cortex-M55 programming manual | PDF + `pm0273.txt` |
 | `vendor/um3417-nucleo-n657x0-q/` | UM3417 Nucleo-N657X0-Q user manual, MB1940 schematic | PDF + `.txt` |
+| `vendor/mx25um51245g-nor/` | Macronix MX25UM51245G 1.8 V 512 Mb octal NOR datasheet v1.6 (Nucleo flash) | PDF + `mx25um51245g.txt` |
 
 ST's Markdown exports say the PDF is authoritative. Cited but not fetched: AN5967 (hardware design, for a custom board), AN4879 (USB hardware), AN5275 (boot ROM protocol), AN2867 (oscillators).
 

@@ -62,7 +62,7 @@ FSBL flow: caches on, clocks to 600 MHz, optional OTP fuse VDDIO3_HSLV (one-way;
 
 USART1, USART2, UART4 and USB DFU (0483:DF11), STM32CubeProgrammer protocol (AN5275). A blank NOR falls through to serial boot. In practice: CubeProgrammer with the external loader `MX25UM51245G_STM32N6570-NUCLEO.stldr`.
 
-## Boot model: load and run (proposed 2026-12-05, owner to decide)
+## Boot model: load and run (decided, owner 2026-12-05)
 
 Researcher study, documents and code only, no measurements. **Recommendation: the ArduPilot bootloader is the FSBL; it copies the app from the NOR into on-chip RAM, checks CRC/signature on the RAM copy and jumps. Not XIP.** Same for the Nucleo and a later flight controller.
 
@@ -73,7 +73,7 @@ Researcher study, documents and code only, no measurements. **Recommendation: th
 - What would change it: using the NPU (AXISRAM3-6 are its memory), firmware growing past ~2 MB.
 - ArduPilot work for this option: an XSPI LLD in ChibiOS; `WSPIDevice.cpp:70-91` (OCTOSPI-specific); `AP_FlashIface_JEDEC.cpp` (no Macronix entry, quad or Winbond octal only, 24-bit addressing, 32 MB cap); `chibios_hwdef.py` (0x90000000 base, 32 MB check, internal-flash assumptions, a RAM-only linker branch); `Tools/ardupilotwaf/chibios.py:165-168` plus a step writing the ROM header; in the bootloader replace `start_xip_mode` (`bl_protocol.cpp:260-265`) with the RAM copy and point `APP_START_ADDRESS` and `AP_CheckFirmware.cpp` at it; per-family clock gating before the jump (`bl_protocol.cpp:311-327`); bootloader self-update writes NOR offset 0 (`Util.cpp:234`).
 - Board measurements that settle it: CPUInfo and loop time with code in AXISRAM3-6, AXISRAM1/2, ITCM and (for comparison) XIP; 2 MB copy time in 1-line mode; free RAM; software and watchdog reset with the flash left in octal mode; `SYSCFG_NPU_ICNCR` interleaving at reset; cache sizes (CCSIDR).
-- Needs the Macronix MX25UM51245G datasheet (sector sizes, erase times, endurance, 1-line clock limit, dummy cycles).
+- Macronix MX25UM51245G datasheet now in `vendor/mx25um51245g-nor/` (sector sizes, erase times, endurance, 1-line clock limit, dummy cycles to be extracted).
 
 ## Unresolved
 
