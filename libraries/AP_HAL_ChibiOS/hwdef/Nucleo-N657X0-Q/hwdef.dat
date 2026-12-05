@@ -1,5 +1,6 @@
 # hw definition file for the ST Nucleo-N657X0-Q (STM32N657, no internal flash)
-# development boot: the debugger loads the image into AXISRAM, no bootloader
+# runs from AXISRAM at 0x34200000: copied there from the NOR by the bootloader (flash boot), or
+# loaded by the debugger (development boot, Tools/scripts/stm32n6_devboot_load.sh)
 
 MCU STM32N6xx STM32N657xx
 
@@ -16,6 +17,9 @@ FLASH_RESERVE_START_KB 0
 TCM_SIZE_KB 64 128
 
 define AP_BOOTLOADER_FLASHING_ENABLED 0
+
+# app descriptor with CRCs: the bootloader checks the RAM copy before starting it
+define AP_CHECK_FIRMWARE_ENABLED 1
 
 # no parameter storage until the NOR backend exists
 define HAL_USE_EMPTY_STORAGE 1

@@ -14,6 +14,9 @@ FLASH_RESERVE_START_KB 0
 FLASH_BOOTLOADER_LOAD_KB 0
 APP_START_OFFSET_KB 0
 
+# board ID and CRCs of the RAM copy checked before the app starts (the app has the descriptor)
+define AP_CHECK_FIRMWARE_ENABLED 1
+
 # same TCM split as the app (hwdef.dat); the bootloader applies it in flash boot
 TCM_SIZE_KB 64 128
 
