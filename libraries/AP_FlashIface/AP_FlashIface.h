@@ -21,4 +21,5 @@
     Open Standard Published by JEDEC
 */
 #include "AP_FlashIface_JEDEC.h"
+#include "AP_FlashIface_MX25UM.h"
 
