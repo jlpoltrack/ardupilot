@@ -39,6 +39,12 @@
   - Unproven: suspend interrupt on UART idle, FIFO contents at stop (counted as not transferred), a byte arriving during the RX-timer disable window, bdshot REQSEL switching, DMAR bursts without DBSS, HPDMA1.
   - ChibiOS DMA3 driver issues found: `STM32_DMA3_CSR_FIFOL_MASK` is 7 bits (RM 19.8.8: 8); `dma3ChannelSuspend/Enable` use `CCR |=` and can re-enable a channel that just completed; `dma3ChannelDisable` ignores FIFO contents. All three predate our work (pinned `9aebaf4a`) and are still in upstream trunk `fd2e59c34` (2026-05-31), in DMA3v1 and its twin GPDMAv1 (U5). ST's H5, U5 and N6 headers all give FIFOL 8 bits. Candidates to offer upstream once proven on hardware.
 - DShot: burst via DCR/DMAR with DBSS = 0001 (update) or 0010-0101 (CC1-4); bdshot reprograms REQSEL instead of `dmaSetRequestSource`. Risk: reset drops FIFO contents on capture timeout.
+- Timers and DShot done 2026-12-05 (ChibiOS merge `24b61c308`; ArduPilot `dbed5512b7`, `ea07b5959d`; compiles only; CubeOrange-bdshot image byte-identical, 19 hwdefs identical):
+  - TIMv1 `STM32_TIM_DCR_DBSS*`; ArduPilot `HAL_DMAR_BURST_UPD` / `HAL_DMAR_BURST_CC(ch)` (`stm32_util.h`, 0 off N6) ORed into the DCR writes of `send_pulses_DMAR`, `bdshot_receive_pulses_DMAR` and `SoftSigReader`.
+  - G4 has no DBSS field at all (only H5/U3/U5/N6 headers define it): that's why G4 works without it.
+  - N6 registry: TIM9-18 described (all 16-bit; TIM9/12/15 2 channels, 10/11/13/14/16/17 one, TIM18 basic, no driver uses it), IRQs, RCC, DBGMCU, `STM32_TIM_MAX_CHANNELS 6`. N6 mcuconf needs `STM32_IRQ_TIM9..17_PRIORITY`. `parse_timer` not extended to TIM18 (no channels).
+  - DMA3 driver: FIFOL mask 8 bits; `dma3ChannelSuspend` writes EN as 0; new `dma3ChannelSuspendNotify` and `dma3ChannelGetPendingSize`, now used by ArduPilot's compat layer. `GPDMAv1` (U5) not changed.
+  - Found: RM Table 98 lists TIM18_CC1/TIM18_COM requests a basic timer can't raise (likely a table error); the CMSIS header calls TIM3 32-bit, RM Table 502 16-bit (registry keeps 16); ChibiOS `stm32_tim_t` uses the old layout for H5 although DCR is at 0x3DC there.
 
 ## Order of work (smallest first)
 
