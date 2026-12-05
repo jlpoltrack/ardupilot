@@ -837,6 +837,11 @@ def generate_hwdef_h(env):
         with open(os.path.join(hwdef_out, 'hwdef.h'), 'a') as header:
             header.write('\n#define AP_USB_DEBUG_ENABLED 1\n')
 
+    if env.DEBUG and hwdef_obj.mcu_series.startswith('STM32N6'):
+        # STM32N6 errata ES_17: debugger views are unreliable with the Cortex-M55 D-cache on
+        with open(os.path.join(hwdef_out, 'hwdef.h'), 'a') as header:
+            header.write('\n#ifndef HAL_DISABLE_DCACHE\n#define HAL_DISABLE_DCACHE\n#endif\n')
+
     return hwdef_obj
 
 def pre_build(bld):
