@@ -62,10 +62,21 @@ Values and sources in peripherals.md (XSPI) and boot.md (XSPI driver). Never bur
 
 - [ ] Meter, board unpowered: flash RESET# (U3 ball A4) goes only to TP7, not to NRST or an MCU pin. If so, a stuck flash can only be reset by `66h`+`99h` or a power cycle.
 - [ ] At FSBL entry (flash boot, debugger attached at the first instruction) and at `main` in dev boot: dump `RCC_CCIPR6` (0x56028158 secure), `XSPIM_CR` (0x5802B400 secure), `RCC_AHB5ENR` and `XSPI1_CR`. Expected from the ROM: XSPI1 enabled and swapped to port 2 (`XSPIM_CR.MODE` 1); record XSPI1SEL. After `wspiStart`: `XSPIM_CR` 0, CCIPR6 XSPI2SEL 2, XSPI1SEL unchanged, `RCC_IC3CFGR` 0x00170000, `RCC_DIVENR.IC3EN` 1, `PWR_SVMCR3.VDDIO3SV` 1 and `VDDIO3VRSEL` 0.
-- [ ] JEDEC ID: `wspiReceive` of `9Fh` (1-line command and data, 3 bytes) returns `C2 80 3A`, with `MTYP` Macronix, `DEVSIZE` 25, prescaler 1 (50 MHz). Scope PN6: 50 MHz clock, NCS (PN1) high between commands.
+- [ ] JEDEC ID: `wspiReceive` of `9Fh` (1-line command and data, 3 bytes) returns `C2 80 3A`, with `MTYP` Macronix, `DEVSIZE` 31 (the Nucleo hwdef; see peripherals.md, XSPI), prescaler 1 (50 MHz). Scope PN6: 50 MHz clock, NCS (PN1) high between commands.
 - [ ] 50 MHz 1-line reliability in degraded I/O mode (VDDIO3VRSEL 0 with 1.8 V pads): read the first 2 MB with `0Ch` (8 dummy cycles) 100 times and compare CRCs; watch edges on PN6/PN3 with a scope. If it fails, note the highest prescaler that works.
-- [ ] Interrupt paths: a read longer than 64 bytes (FIFO refills, `Vector2EC` fires several times), a read of 1-3 bytes, a page program of 256 bytes (write FIFO refills; if the CPU is held off, the XSPI should stall the clock rather than underrun: the RM does not say, so check the written data), a command without data (`06h` WREN completes and `05h` shows WEL), and an address beyond DEVSIZE (TEF: `wspiReceive` returns an error, the next command works).
+- [ ] Interrupt paths: a read longer than 64 bytes (FIFO refills, `Vector2EC` fires several times), a read of 1-3 bytes, a page program of 256 bytes (write FIFO refills; if the CPU is held off, the XSPI should stall the clock rather than underrun: the RM does not say, so check the written data), a command without data (`06h` WREN completes and `05h` shows WEL), and an address beyond DEVSIZE (TEF: `wspiReceive` returns an error, the next command works; needs a test config with DEVSIZE 25, as the hwdef's 31 covers every address).
 - [ ] `wspiStop` then `wspiStart` again, and `wspiStart` in READY state with a new prescaler: commands still work.
+
+## Phase 4 (WSPIDevice and `AP_FlashIface_MX25UM`)
+
+Run `examples/mx25um_test` on the Nucleo (`./waf --targets examples/mx25um_test`, loaded in dev boot like the app; output on the console). It runs once, 3 s after start. Driver and device values in peripherals.md (XSPI). It never writes CR2, the status register or the security register, and never erases below 0x400000.
+
+- [ ] ID through `WSPIDevice`: prints `init OK, ID C2 80 3A` (RSTEN/RST, then RDID through `hal.wspi->get_device("mx25um")`). Record the DCR1 value from the debugger: MTYP 1, DEVSIZE 31, CSHT 2, CKMODE 0; DCR2 prescaler 0 (divide by 1).
+- [ ] CR2 read back: `CR2[0x0]` low bits 00 (SPI mode) and `CR2[0x40000000]` low bits 11 (DEFSOPI#/DEFDOPI# unburned: boots in 1-line). Repeat after the erase/program step and after a power cycle; the values must not change.
+- [ ] Erase, program and verify of the scratch block 0x400000-0x40FFFF: erase prints OK with E_FAIL 0 and a time near 220 ms (BE4B typical; 2000 ms max), the 256 page programs pass P_FAIL and read back, the second erase leaves the block at 0xFF. Note the program time (256 pages, typical 0.15 ms each).
+- [ ] 2 MB read time (READ4B `13h`, 1-line, 50 MHz, 4 KB per command): expected a little over 0.34 s (2 MB x 8 bits / 50 MHz) plus the per-command and interrupt overhead. Record it; it is the bootloader's copy time with this driver.
+- [ ] No `MX25UM: WPSEL set` line at init (WPSEL is OTP; if set, block protection may refuse program and erase, shown as P_FAIL/E_FAIL).
+- [ ] Reset during an erase (press reset in the ~220 ms erase window, a few tries): after the restart `init` still reads the ID within its 100 ms wait.
 
 ## Phase 3 memory (TCM, caches, MPU)
 

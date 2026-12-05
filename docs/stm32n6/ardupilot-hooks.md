@@ -10,8 +10,8 @@
 - `:836-886` `get_flash_pages_sizes()` raises for unknown series. No internal flash: use a small `FLASH_SIZE_KB` placeholder as H750 boards do.
 - `:960-963` SDMMC; `:1109` HW RNG.
 - `:1274-1322` CPU flags; only `ARM_MATH_CM4/CM7`.
-- `:1456-1560` linker script generation: external flash base hard-coded 0x90000000 (`:1468`, `:1219` `APP_START_ADDRESS`); Nucleo is 0x70000000. `:1504` rejects more than 32 MB (24-bit addressing).
-- `:1665-1728` WSPI tables know `QUADSPI*`/`OCTOSPI*` only (`af_labels` `:33`, regex `:43`, `:1678, 1704, 1713, 2572-2575`): add `XSPI*`.
+- `:1456-1560` linker script generation: external flash base hard-coded 0x90000000 (`:1468`, `:1219` `APP_START_ADDRESS`); Nucleo is 0x70000000. `:1504` rejects more than 32 MB (24-bit addressing). Done in Phase 4 (MCU-file keys, below).
+- `:1665-1728` WSPI tables know `QUADSPI*`/`OCTOSPI*` only (`af_labels` `:33`, regex `:43`, `:1678, 1704, 1713, 2572-2575`): add `XSPI*`. Done in Phase 4.
 - `:2678-2685, 2847, 3238` other H7-specific lists.
 
 ## New `H/scripts/STM32N657xx.py`
@@ -74,7 +74,13 @@ Hooks the copter build for `Nucleo-N657X0-Q` uses. Everything is keyed on the MC
   - `sdcard.cpp`: N6 takes the H7 branch (AXI SRAM bounce buffer, `AP_FATFS_MAX_IO_SIZE` then `MIN`). `malloc.c`: `malloc_axi_sram` uses flag 4 on N6; `mem_is_dma_safe` on N6 accepts filesystem buffers only in flag-4 regions with 32-byte aligned address and size (other N6 DMA unchanged). `Util.cpp`: `MEM_FILESYSTEM` from AXI SRAM on N6. `bouncebuffer.c` already had N6 in its H7 cache paths. `CrashDump_SD.cpp` needs nothing: it builds only with `AP_CRASHDUMP_FATFS_ENABLED`, off on N6.
   - `stm32n6_mcuconf.h`: `STM32_IRQ_SDMMC1/2_PRIORITY` (needed by every N6 build: the platform's ISR file includes the SDMMC handlers), SDC timeouts and options as H7, `STM32_SDC_MAX_CLOCK` 50 MHz.
   - Board hwdef: SDMMC2 pins plus `FATFS_HAL_DEVICE SDCD2` and `HAL_OS_FATFS_IO 1`, as H7 SDMMC2 boards.
-- Not done: the XSPI hooks listed above. The ChibiOS driver exists since 2026-12-05 (`LLD/XSPIv1`, peripherals.md XSPI): `WSPIDevice.cpp` must use the driver's `xspi` field and `XSPI_SR_BUSY`, and `stm32n6_mcuconf.h` gets `STM32_WSPI_USE_XSPI2` from the hwdef (IC3, XSPISEL and the other WSPI settings have defaults in ChibiOS).
+- XSPI (Phase 4, 2026-12-05, builds only; driver and device details in peripherals.md, XSPI):
+  - `AP_HAL/board/chibios.h`: `HAL_USE_XSPI` from `STM32_WSPI_USE_XSPI1/2/3`. `AP_HAL/WSPIDevice.h`: the OCTOSPI CCR masks serve XSPI too, `CFG_SIOO` 0 (no SIOO on the XSPI).
+  - `WSPIDevice.cpp`: `is_busy` reads `xspi->SR & XSPI_SR_BUSY`; `acquire_bus` writes DCR1 = `HAL_XSPI_MTYP` (default Macronix) | DEVSIZE | CSHT | mode; `WSPIDEV_MODE3` fails to compile on XSPI; clock checks against `STM32_XSPIxCLK`; no DMA bounce buffer for XSPI (CPU FIFO transfers).
+  - `chibios_hwdef.py`: `XSPIM` in `af_labels` and `XSPIn` pin types (an `XSPIM_Pn_*` pin must be on `XSPIn`: direct mode); `XSPIDEV` lines as `QSPIDEV`/`OSPIDEV`, refusing mode 3; `STM32_WSPI_USE_XSPIn` from the pins; `HAL_XSPIn_CLK`; no `HAL_XIP_ENABLED` for XSPI. The per-device clock define used the bus and speed left over from the device loop, wrong with two devices on different buses; now each device writes its own (same output for one device). The bus list is deduplicated and sorted, so device bus indexes match it. MCU-file keys `EXT_FLASH_BASE` (default 0x90000000; N6 0x70000000) and `EXT_FLASH_MAX_MB` (default 32; N6 64) replace the hard-coded base and size check. An app hwdef with a WSPI device sets the waf env `WITH_FLASHIFACE`, and `ardupilotwaf.py` then adds `AP_FlashIface` to the vehicle libraries (bootloaders keep their `EXT_FLASH_SIZE_MB` rule).
+  - `stm32n6_mcuconf.h`: IC3 / 24, `STM32_XSPI2SEL` IC3, XSPI2 prescaler from `HAL_XSPI2_CLK`, XSPI IRQ priorities 10.
+  - Neutral for other boards: the generator output (hwdef.h, ldscript, waf env) of 28 board and 11 bootloader configs, including every QSPI/OSPI board, is byte-identical before and after; CubeOrange and MatekH743 copter text/data/bss identical.
+  - For the bootloader (J5): its EXTF program path writes the first `RESERVE_LEAD_WORDS` as 0xFF and programs them again at the end, and its program chunks need not be 16-byte aligned. On the MX25UM either programs a 16-byte ECC chunk twice and turns its ECC off until erased: buffer whole aligned chunks (or pages) and write the lead chunk once.
 
 ## Bootloader (`Tools/AP_Bootloader/`)
 
@@ -86,7 +92,7 @@ Hooks the copter build for `Nucleo-N657X0-Q` uses. Everything is keyed on the MC
 ## How H7 external-flash boards work
 
 - H750 boards (`SPRacingH7`): `EXT_FLASH_SIZE_MB`, `EXT_FLASH_RESERVE_START_KB`; bootloader drives the flash with `QSPIDEV` + `AP_FlashIface_JEDEC`, then `start_xip_mode()`; the app runs from 0x90000000 + reserve, declares the QSPI pins so GPIO init leaves them alone, and skips clock re-init.
-- `AP_FlashIface_JEDEC` parses SFDP; whether it handles the MX25UM51245G in octal DTR is untested (ST's BSP uses vendor commands).
+- `AP_FlashIface_JEDEC` parses SFDP; whether it handles the MX25UM51245G in octal DTR is untested (ST's BSP uses vendor commands). The N6 uses `AP_FlashIface_MX25UM` instead (fixed 1-line commands, Phase 4); JEDEC is unchanged.
 - No internal flash for parameters: `HAL_USE_EMPTY_STORAGE` + `HAL_STORAGE_SIZE` for bring-up, then a block in external flash.
 
 ## Minimal first hwdef (sketch, once ChibiOS supports N6)

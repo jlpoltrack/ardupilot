@@ -110,6 +110,9 @@ NOR layout (64 MB MX25UM51245G):
 | 0x040000 | 768 KB | FSBL2: reserved (the ROM's second-copy offset) |
 | 0x100000 | 2 MB (to 0x2FFFFF) | App image, copied to 0x34200000 |
 | 0x300000 | 2 x 64 KB | Parameter storage, two blocks |
+| 0x400000 | to 64 MB | Free; tests use a scratch block here (`examples/mx25um_test` at 0x400000) |
+
+ArduPilot side done 2026-12-05 (builds only): `WSPIDevice` and `chibios_hwdef.py` take XSPI (ardupilot-hooks.md); the Nucleo hwdef declares the XSPI2 pins and the device `mx25um`; `AP_FlashIface_MX25UM` drives the flash with fixed 1-line commands (peripherals.md, XSPI). The flash's 64 KB block is the erase sector, so each layout entry is block-aligned. For N6 the generator takes the flash window base 0x70000000 and the 64 MB limit from `STM32N657xx.py` (`EXT_FLASH_BASE`, `EXT_FLASH_MAX_MB`), for the bootloader's `EXT_FLASH_SIZE_MB` path (J4).
 
 ## Unresolved
 
