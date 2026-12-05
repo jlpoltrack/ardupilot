@@ -17,8 +17,15 @@
 #pragma once
 
 #include "AP_HAL_ChibiOS.h"
+#include <hal.h>
 
+#if defined(STM32_DMA3_PRESENT)
+// dmaStream API on the DMA3 driver; one id per channel of both DMA3 units
+#include "hwdef/common/stm32_dma3_compat.h"
+#define SHARED_DMA_MAX_STREAM_ID STM32_DMA_STREAMS
+#else
 #define SHARED_DMA_MAX_STREAM_ID (8*2)
+#endif
 
 // DMA stream ID for stream_id2 when only one is needed
 #define SHARED_DMA_NONE 255

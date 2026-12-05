@@ -22,6 +22,10 @@
 
 #if HAL_USE_ICU == TRUE
 
+#if defined(STM32_DMA3_PRESENT)
+#include "hwdef/common/stm32_dma3_compat.h"
+#endif
+
 #define INPUT_CAPTURE_FREQUENCY 1000000 //capture unit in microseconds
 
 #ifndef SOFTSIG_MAX_SIGNAL_TRANSITIONS
