@@ -56,7 +56,8 @@ FPDSCR resets to 0x00040000 (LTPSIZE = 4, no tail predication; PM 6.12.2, 6.12.6
 
 - Hard-coded today: ARMv7-M `port.mk` (`HC/chibios_board.mk:116`), `-mfpu=fpv4-sp-d16` default (`HC/chibios_common.mk:32-34`), CrashCatcher ARMv7-M asm, DSP libs for M4/M7, `ARM_MATH_CM4/CM7` only (`chibios_hwdef.py:1313-1319`).
 - Needed: `-mcpu=cortex-m55 -mfloat-abi=hard` (no `-mfpu`), `HAL_HAVE_HARDWARE_DOUBLE`. Use `+nomve` for bring-up.
-- Local GCC 15.3.1 accepts it (multilib `v8-m.main+dp/hard`). ArduPilot's pinned GCC 10-2020-q4 is not installed here; M55 support unverified.
+- Both compilers work (checked 2026-12-04): local GCC 15.3.1 and ArduPilot's pinned GCC 10.2.1 (10-2020-q4-major, `install-prereqs-mac.sh`) accept `-mcpu=cortex-m55+nomve -mfloat-abi=hard`, both use multilib `thumb/v8-m.main+dp/hard` (generic v8-M), and the GCC 10 build of the QEMU kernel test passes.
+- Size, ArduCopter, GCC 15.3 vs 10.2: CubeOrange flash 1636708 vs 1652544 B (-15836, -0.96%), MatekF405 858764 vs 866948 B (-8184, -0.94%); RAM within 24 B. GCC 15 adds 6 `-Woverloaded-virtual` warnings (`AP_HAL/RCOutput.h:183`) and 2 linker warnings (libm `.note.GNU-stack`, RWX LOAD segment); GCC 10 gives none.
 - Fault/crash glue: `system.cpp:99-301` should compile against ALT's `port_extctx` (unverified); `USB_Debug.cpp:909-961` and CrashCatcher will not; disable at first.
 
 ## Ranked changes
@@ -69,5 +70,5 @@ FPDSCR resets to 0x00040000 (LTPSIZE = 4, no tail predication; PM 6.12.2, 6.12.6
 6. Linker generation for no internal flash, crt0 names, stack alignment (medium).
 7. Build flags, DSP lib, CrashCatcher names (low).
 8. Watchdog and reset reason, DFU entry (low-medium).
-9. Toolchain decision, MVE (low-medium).
+9. MVE (low-medium); the pinned GCC 10 already handles M55.
 10. D-cache policy in debug builds (low).

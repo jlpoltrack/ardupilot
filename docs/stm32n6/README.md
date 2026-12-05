@@ -28,7 +28,7 @@ Findings come from ST's documents (kept untracked in `vendor/`, see [vendor-docs
 - **600 MHz first** (VOS low, HSE 48 MHz, PLL1 1200 MHz, IC1 /2). 800 MHz needs the board's overdrive SMPS pin (PB12) and VOS high.
 - **Bring-up in dev boot** (JP2 at 2-3): debugger loads the image straight into AXISRAM, no FSBL, no signing.
 - **D-cache off in debug builds** (errata ES_17: it breaks debug views).
-- **`-mcpu=cortex-m55+nomve`** for first bring-up; local GCC 15.3 supports it (ArduPilot pins GCC 10-2020-q4, unverified for M55).
+- **`-mcpu=cortex-m55+nomve`** for first bring-up; both ArduPilot's pinned GCC 10.2.1 and local GCC 15.3 build and pass the M55 kernel test, so no toolchain change is needed (see core-m55.md).
 
 ## Plan
 
@@ -45,5 +45,4 @@ No Nucleo yet (owner, 2026-12-04): each phase is done when it builds cleanly and
 
 - Boot model: XIP from 0x70100000 or copy to RAM (4.2 MB SRAM makes copy-to-RAM feasible and faster).
 - Parameter storage location in the 64 MB NOR.
-- Toolchain: keep local GCC 15.3 for the port, or prove the pinned GCC 10.
 - Unresolved document conflicts are listed at the end of each note.
