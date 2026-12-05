@@ -18,6 +18,7 @@
 #include "mcu_h7.h"
 #include "mcu_g4.h"
 #include "mcu_l4.h"
+#include "mcu_n6.h"
 
 // optional uprintf() code for debug
 // #define BOOTLOADER_DEBUG SD1
@@ -76,6 +77,47 @@ void cout(const uint8_t *data, uint32_t len)
 }
 #endif // BOOTLOADER_DEV_LIST
 
+#if defined(STM32N6)
+// TODO(N6 J5): the app slot in the NOR (AP_FlashIface_MX25UM, 64 KB blocks) and its copy to the
+// RAM image. Until then the slot has no sectors, reads as erased and refuses writes
+void flash_init(void)
+{
+}
+
+void flash_set_keep_unlocked(bool)
+{
+}
+
+uint32_t flash_func_read_word(uint32_t)
+{
+    return 0xFFFFFFFFU;
+}
+
+bool flash_func_write_word(uint32_t, uint32_t)
+{
+    return false;
+}
+
+bool flash_func_write_words(uint32_t, uint32_t *, uint8_t)
+{
+    return false;
+}
+
+uint32_t flash_func_sector_size(uint32_t)
+{
+    return 0;
+}
+
+bool flash_func_is_erased(uint32_t)
+{
+    return true;
+}
+
+bool flash_func_erase_sector(uint32_t, bool)
+{
+    return false;
+}
+#else
 // page at which the main firmware starts
 static uint32_t flash_base_page;
 // number of pages for the main firmware
@@ -163,6 +205,7 @@ bool flash_func_erase_sector(uint32_t sector, bool force_erase)
     return true;
 #endif
 }
+#endif // STM32N6
 
 // read one-time programmable memory
 uint32_t flash_func_read_otp(uint32_t idx)
@@ -246,7 +289,12 @@ bool flash_write_buffer(uint32_t address, const uint32_t *v, uint8_t nwords)
 
 uint32_t get_mcu_id(void)
 {
+#if defined(STM32N6)
+    // TODO(N6 J5): DBGMCU needs ck_sys_dbg (DBGMCU_CR.DBGCLKEN, RM0486 78) and reads wrong on rev B (ES_6)
+    return 0;
+#else
     return *(uint32_t *)DBGMCU_BASE;
+#endif
 }
 
 #define REVID_MASK	0xFFFF0000
@@ -254,7 +302,11 @@ uint32_t get_mcu_id(void)
 
 uint32_t get_mcu_desc(uint32_t max, uint8_t *revstr)
 {
+#if defined(STM32N6)
+    uint32_t idcode = get_mcu_id();
+#else
     uint32_t idcode = (*(uint32_t *)DBGMCU_BASE);
+#endif
     int32_t mcuid = idcode & DEVID_MASK;
     uint16_t revid = ((idcode & REVID_MASK) >> 16);
 

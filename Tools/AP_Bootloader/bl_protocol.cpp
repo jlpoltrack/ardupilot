@@ -213,6 +213,14 @@ led_set(enum led_state state)
     }
 }
 
+#if defined(STM32N6)
+void
+jump_to_app()
+{
+    // TODO(N6 J5): power AXISRAM3-7, copy the app from the NOR, check it, stop USB/UART/XSPI, restore
+    // the ES_28 clock muxes and jump. Until then never start it: reading the app RAM unpowered hangs
+}
+#else
 static void
 do_jump(uint32_t stacktop, uint32_t entrypoint)
 {
@@ -348,6 +356,7 @@ exit:
 #endif
     return;
 }
+#endif // STM32N6
 
 static void
 sync_response(void)
