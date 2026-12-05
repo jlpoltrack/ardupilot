@@ -1,0 +1,31 @@
+# Checks waiting for hardware
+
+Everything here is unverified until run on a Nucleo-N657X0-Q. Add a line when a phase leaves something only the board can prove; tick it off with the date when done.
+
+## Before the first power-up
+
+- Boot jumpers for dev boot: JP2 at 2-3 (from ST's README, not the UM).
+- Do not run ST examples that burn OTP fuses: build them with `NO_OTP_FUSE` (VDDIO3_HSLV is one-way).
+
+## Phase 1 (ChibiOS on the chip)
+
+- [ ] Image loads into AXISRAM over SWD in dev boot and reaches `main` (CubeProgrammer or ST's GDB server).
+- [ ] Clock tree: CPU 600 MHz from HSE 48 MHz (MCO or timer measurement).
+- [ ] ChibiOS RT test suite passes over USART1 VCP (PE5/PE6).
+- [ ] FPU context switch with FP use in several threads; LTPSIZE = 4 after reset.
+- [ ] Idle WFI does not stop the system tick (LPEN bits).
+- [ ] Cache line size: read CCSIDR (assumed 32 bytes).
+- [ ] DBGMCU IDCODE value on this silicon (ES_6).
+
+## Phase 2 (DMA, MPU, caches)
+
+- [ ] GPDMA and HPDMA move data into AXISRAM with RIF set (silent drop otherwise).
+- [ ] Which RAMs each DMA reaches (not stated in RM).
+- [ ] Non-cacheable MPU region behaves with D-cache on.
+
+## Phase 3 onwards
+
+- [ ] ArduPilot boots and talks MAVLink over the VCP.
+- [ ] ES_28 clock-mux restore makes software reset reliable.
+- [ ] MX25UM51245G works through `AP_FlashIface` in octal DTR.
+- [ ] Boot ROM loads an unsigned (`-nk`) FSBL from flash.

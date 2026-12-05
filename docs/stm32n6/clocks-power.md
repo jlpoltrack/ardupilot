@@ -1,0 +1,70 @@
+# Clocks and power
+
+RM = RM0486 ch13 (PWR), ch14 (RCC). DS = DS14791. A different design from H7: nothing in the H7 `hal_lld.c` clock code carries over.
+
+## Tree (RM 14.6)
+
+- Oscillators: HSI 64 MHz (/1, /2, /4, /8), MSI 4 or 16 MHz, HSE 16-48 MHz (ES_33: not 8-14), LSE, LSI. HSIS clocks BSEC only.
+- PLL1-4: reference /DIVM (1-63), x DIVN (16-640 integer), post-dividers PDIV1/PDIV2 (set both to 1). PFD below 50 MHz. Do not change DIVN while enabled.
+- IC1-IC20: each picks a PLL and divides by 1-256 (ICxCFGR), enabled in DIVENR.
+- CPU = CFGR1.CPUSW (HSI, MSI, HSE, IC1). System buses = CFGR1.SYSSW (selects IC2/IC6/IC11 together). HCLK = sysb / HPRE. PCLKx = HCLK / PPREx, but ES_1: PPREx stuck at /1.
+- IC map: IC1 CPU, IC2 AXI/AHB/APB/timers, IC6 NPU, IC11 AXISRAM3-6, IC3/IC4 FMC/XSPI/SDMMC, IC9/IC14 USART/SPI, IC19 FDCAN; per_ck from PERSEL.
+
+## Limits (DS Table 25)
+
+| | VOS low | VOS high (overdrive) |
+|---|---|---|
+| CPU | 600 MHz | 800 MHz |
+| AXI | 400 MHz | 400 MHz |
+| HCLK, PCLK | 200 MHz | 200 MHz |
+
+Kernel maxima: USART/I2C 100 MHz, SPI 200 (SPI4/5 133), SDMMC 208, FDCAN 150, ADC 125, timers 400 MHz. No flash or RAM wait-state setting.
+
+## Sequence to full speed (ST HAL and Nucleo templates)
+
+1. (800 MHz only) BSP drives PB12 to select the SMPS overdrive voltage; wait 1 ms.
+2. PWR_CR1.SDEN = 0 (external supply), once after POR; wait PWR_VOSCR.ACTVOSRDY.
+3. PWR_VOSCR.VOS (0 = 600 MHz, 1 = 800 MHz); wait VOSRDY. Raise voltage before frequency.
+4. If CPU or system clocks are on IC1/IC2, switch them to HSI first and wait for CPUSWS/SYSSWS. The firmware cannot assume the state left by the boot ROM or an FSBL.
+5. HSE on (RCC_CSR.HSEONS), wait HSERDY then 2 ms more (ES_30).
+6. PLL1: off and wait; MODSSDIS=1, clear BYP; write SEL/DIVM/DIVN, PDIV1/PDIV2, DIVNFRAC=0; MODSSRST=1, PDIVEN=1; on and wait PLL1RDY.
+7. IC1/IC2/IC6/IC11 source and divider, enable in DIVENSR.
+8. HPRE /2, PPREx /1.
+9. CPUSW = IC1, wait; SYSSW = IC2, wait.
+
+| Config | PLL1 | IC1 CPU | IC2 | IC6 | IC11 | HCLK |
+|---|---|---|---|---|---|---|
+| ST 600 MHz (HSI 64, M4 N75) | 1200 | /2 = 600 | /3 = 400 | /4 = 300 | /3 = 400 | 200 |
+| ST 800 MHz (HSI 64, M2 N25) | 800 | /1 = 800 | /2 = 400 | /2 = 400 | /2 = 400 | 200 |
+| Nucleo HSE 48, 600 MHz | M4 N100 = 1200 | /2 | /3 | /4 | /3 | 200 |
+| Nucleo HSE 48, 800 MHz | M6 N100 = 800 | /1 | /2 | /2 | /2 | 200 |
+
+The HSE rows are derived, not from ST code.
+
+## Enable, reset and kernel clocks
+
+- Each register has set and clear aliases: e.g. AHB4ENR 0x25C, AHB4ENSR 0xA5C, AHB4ENCR 0x125C. Same for RSTR and LPENR. Write the alias, then read ENR back as a delay.
+- CMSIS names APB1ENR1/2, APB4ENR1/2 (RM: APB1LENR/APB1HENR...).
+- GPIOs in AHB4ENR (A bit 0, N bit 13), PWR bit 18. USART1 APB2ENR bit 4. SDMMC1/2, OTG1/2, ETH1, XSPI in AHB5ENR. RAMs in MEMENR. Bus bridges in BUSENR.
+- Kernel clocks: CCIPR13/14 USARTs (0 pclk, 1 per_ck, 2 IC9, 3 IC14, 4 LSE, 5 MSI, 6 HSI), CCIPR9 SPI, CCIPR4 I2C, CCIPR8 SDMMC, CCIPR3 FDCAN, CCIPR6 XSPI and USB PHY (default hse_div2), CCIPR1 ADC, CCIPR12 LPTIM.
+- Timers: no x2 rule. Kernel clock = sys_bus_ck / TIMPRE (1, 2, 4, 8) for all APB1/APB2 timers; 400 MHz at TIMPRE /1.
+- Both sources must be running during a clock-mux switch (ES_29).
+
+## Sleep and debug
+
+- LPEN bits reset to 0: plain WFI in the idle thread gates peripheral clocks, including the system-tick timer. Set LPENSR bits for the timer, UARTs, DMA and RAMs used, or do not WFI.
+- SysTick in Sleep: the PWR and RCC chapters contradict each other.
+- DBGMCU_CR (0x44001000 NS): DBG_SLEEP/STOP/STANDBY. Freeze timers when halted via DBGMCU_APBxFZR.
+- ES_2: never clear BSECEN (blocks low-power modes).
+
+## Differences from H7 that bite
+
+Two clock switches fed by IC dividers; PLL has no P/Q/R; set/clear aliases; one-bit VOS plus SDEN write-once; LPEN default off; RAMs gated; no TIM x2; secure/privileged gating on RCC registers; a clockless access freezes the system.
+
+## Errata
+
+ES_1 (PPRE stuck), ES_7 (VENC needs APB5 in BUSENR), ES_20 (no backup-domain reset with SMPS), ES_24, ES_26, ES_28, ES_29, ES_30, ES_31 (RTCPRE divides by (v+1)^2), ES_33, ES_35 (PVM not operational on VDDIO2-5, USB33, VDDCORE), LPTIM1_ES_1.
+
+## Unresolved
+
+PLL VCO range (RM says 800-3200 MHz, ST code uses lower); SysTick in Sleep.

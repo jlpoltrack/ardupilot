@@ -1,0 +1,69 @@
+# Boot
+
+UM = UM3234, RM = RM0486, ES = ES0620 item.
+
+## Boot pins (RM 9.1, UM 3.2.7)
+
+| BOOT0 | BOOT1 | Mode |
+|---|---|---|
+| any | 1 | Development boot |
+| 0 | 0 | Flash boot |
+| 1 | 0 | Serial boot (USART1/2, UART4, USB DFU) |
+
+- BOOT1 is PA6 by default (remappable in OTP19). Dev boot is allowed only while the device is CLOSED_UNLOCKED (the default).
+- Nucleo: JP1 = BOOT0, JP2 = BOOT1. Dev boot = JP2 at 2-3. Flash boot = JP1 1-2 and JP2 1-2 (ST template README).
+
+## Development boot (UM 3.3.1)
+
+The ROM reopens debug and loops. The debugger loads an image into AXISRAM and runs it; no OTP or BSEC setup. ST's templates load the FSBL at 0x34180400 this way.
+
+## Flash boot (UM 3.4, 3.5)
+
+- Default source is serial NOR on XSPI port 2 (single line, 0x0B read). OTP11 can select SD or eMMC or HyperFlash instead.
+- FSBL1 at flash offset 0x0, FSBL2 at 0x40000 (fallback if FSBL1 fails secure boot; but see ES_13/14).
+- The ROM copies the image into AXISRAM2: header at 0x34180000, code at 0x34180400, about 511 KB maximum. 32-byte aligned start and end. (UM Table 19 says 0x34108000; the figures and ST's linker scripts say 0x34180000. Taken as 0x34180000.)
+- Entry: r0 points to the boot context at 0x34100000. Keep 0x34100000-0x34106000 free if the context is needed.
+
+## Header and signing (UM 4.1)
+
+- Header v2.3, magic `STM2`, signature field, then checksum, length, entry point (0x70), load address (0x78), version (0x80), extension flags (0x84). Padding header makes it 0x400 long.
+- An open device (CLOSED_UNLOCKED, OTP18 secure_boot = 0) runs unsigned images; a failed check does not stop the boot (UM 2.1.4, 5.1).
+- Unsigned header: `STM32_SigningTool_CLI -bin X.bin -nk -of 0x80000000 -t fsbl -o X-trusted.bin -hv 2.3` (add `-align` with CubeProgrammer 2.21+).
+- Anti-rollback (monotonic counter in OTP20/21) applies only in CLOSED_LOCKED.
+
+## State at FSBL entry (UM 3.12, 3.2.2)
+
+- Clocks: by default PLL1 on, CPU 400 MHz, AXI 300 MHz, AHB/APB 150 MHz; HSI only (64 MHz) if fuse no_cpu_pll is set. TIM2 used by the ROM. Firmware must not assume either: Cube switches to HSI first.
+- Secure state, SAU disabled, MPU reset, RISAF3 cleared, ICACHE on, DCACHE off. Dev boot: SAU and MPU cleared, caches off.
+- ROM MPU restricts execution to the loaded image region.
+
+## ST patterns on the Nucleo (STM32CubeN6 templates)
+
+| Item | Address |
+|---|---|
+| FSBL in flash | 0x70000000 (header), code 0x70000400 |
+| FSBL in RAM | 0x34180400, 511 KB |
+| App in flash | 0x70100000 (header), code 0x70100400 |
+| XIP app | runs at 0x70100400, RAM 0x34000000 2 MB |
+| LRUN app | copied to 0x34000000, entry 0x34000400, 2047 KB |
+
+FSBL flow: caches on, clocks to 600 MHz, optional OTP fuse VDDIO3_HSLV (one-way; build with `NO_OTP_FUSE` to skip), XSPI2 init, jump to app. The jump-time state (VTOR, MPU, caches) is in ST's ExtMem Manager middleware, not read.
+
+## Errata affecting boot
+
+- ES_28: after a software reset the ROM can fail if clock muxes were changed. Before any software reset, restore RCC_CCIPR6 XSPI1SEL, OTGPHY1CKREFSEL, CCIPR7 PERSEL/RTCSEL, CCIPR8 SDMMC1/2SEL, CCIPR13 USART1/2SEL, UART4/5SEL to defaults (with both clocks running while switching). Matters for every bootloader-to-app or reboot path.
+- ES_24: NRST may not reset correctly. Set SYSCFG_CM55RSTCR.CORE_RESET_TYPE on first POR, then software reset once.
+- ES_15: LPTIM4 may stay active after a reset in dev mode.
+- ES_17: D-cache on makes debugging unreliable.
+- ES_13/14: FSBL2 fallback fails after some FSBL1 failures; do not rely on it.
+- ES_9: USB download stalls with an "NA" payload.
+
+## Serial boot (UM 3.6, 3.7)
+
+USART1, USART2, UART4 and USB DFU (0483:DF11), STM32CubeProgrammer protocol (AN5275). A blank NOR falls through to serial boot. In practice: CubeProgrammer with the external loader `MX25UM51245G_STM32N6570-NUCLEO.stldr`.
+
+## Unresolved
+
+- Download buffer 0x34108000 (UM Table 19) vs 0x34180000 (figures, linker scripts).
+- OTP word that disables serial-boot interfaces: UM says CONFIG_11, RM says CONFIG_2.
+- ROM uses XSPI1 swapped to port 2; Cube uses XSPI2 on port 2. Which instance the app should own.

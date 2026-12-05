@@ -1,0 +1,16 @@
+# Vendor documents
+
+Kept in `vendor/` at the repo root, excluded locally via `.git/info/exclude` (copyrighted; never commit). ST blocks scripted downloads: get them by hand from st.com.
+
+| Folder | Document | Form |
+|---|---|---|
+| `vendor/rm0486-stm32n6/` | RM0486 reference manual, STM32N647/657xx | ST Markdown export, one file per chapter, `index.md` |
+| `vendor/ds14791-stm32n657/` | DS14791 datasheet, STM32N657x0 (pinout and AF tables in section 4) | ST Markdown export |
+| `vendor/es0620-stm32n6-errata/` | ES0620 errata, one file per item | ST Markdown export |
+| `vendor/um3234-boot-rom/` | UM3234 How to proceed with boot ROM on STM32N6 | PDF + `um3234.txt` (pdftotext) |
+| `vendor/pm0273-cortex-m55/` | PM0273 STM32 Cortex-M55 programming manual | PDF + `pm0273.txt` |
+| `vendor/um3417-nucleo-n657x0-q/` | UM3417 Nucleo-N657X0-Q user manual, MB1940 schematic | PDF + `.txt` |
+
+ST's Markdown exports say the PDF is authoritative. Cited but not fetched: AN5967 (hardware design, for a custom board), AN4879 (USB hardware), AN5275 (boot ROM protocol), AN2867 (oscillators).
+
+From GitHub (may be fetched directly): `STMicroelectronics/STM32CubeN6` (HAL, Nucleo templates `Projects/NUCLEO-N657X0-Q/Templates/Template_FSBL_LRUN`, `Template_FSBL_XIP`), `STMicroelectronics/cmsis-device-n6` (`stm32n657xx.h`), `STMicroelectronics/OpenOCD` (`tcl/target/stm32n6x.cfg`).

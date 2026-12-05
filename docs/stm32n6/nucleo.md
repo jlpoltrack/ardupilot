@@ -1,0 +1,43 @@
+# Nucleo-N657X0-Q (MB1940)
+
+UM = UM3417, SCH = MB1940 schematic.
+
+| Item | Detail |
+|---|---|
+| MCU | STM32N657X0H3Q, VFBGA264, 4.2 MB SRAM, no internal flash, SMPS |
+| HSE | 48 MHz crystal X3 on PH0/PH1 (or 8 MHz MCO from ST-LINK via SB37) |
+| LSE | 32.768 kHz on PC14/PC15 |
+| Flash | Macronix MX25UM51245G, 64 MB, 1.8 V octal DTR, 200 MHz, on XSPI2 (XSPIM port 2, 0x70000000): CLK PN6, DQS PN0, NCS PN1, IO0-3 PN2-PN5, IO4-7 PN8-PN11, AF9, VDDIO3 1.8 V |
+| External RAM | none fitted |
+| ST-LINK | STLINK-V3EC on USB-C CN10; SWD PA13/PA14, SWO PB5 |
+| VCP | USART1 TX PE5, RX PE6 (AF7) |
+| LEDs | red PG10, green PG0, blue PG8, active low |
+| Button | B1 PC13, active high |
+| USB | USB-C CN8, OTG1 HS with internal PHY; TCPP03 protection (I2C2 PB10/PB11, INT PD2, PWR_EN PA7, OCP PN7) |
+| Boot | JP1 = BOOT0, JP2 = BOOT1. Dev boot: JP2 2-3. Flash boot: JP1 1-2, JP2 1-2 |
+| Ethernet | LAN8742A RMII: REF_CLK PF7, MDIO PF4, MDC PG11, CRS_DV PF10, RXD0/1 PF14/PF15, TX_EN PF11, TXD0/1 PF12/PF13 |
+| SD card, CAN transceiver | none |
+| Power | ST-LINK USB 5 V by default (CN9 1-2); VIN 7-12 V or USB-C CN8. PB12 selects core voltage (0.81/0.89 V, overdrive) |
+
+## Header pins for testing
+
+- UART: USART3 D1 TX PD8, D0 RX PD9.
+- SPI5: SCK PE15 (D13), MISO PG1 (D12), MOSI PG2 (D11), CS PA3 (D10).
+- I2C1: SDA PC1, SCL PH9; needs SB2/SB4 on, SB3/SB5 off.
+- PWM: PE9 TIM1_CH1 (D3), PD7 TIM1_CH2 (D9), PG2 TIM14_CH1 (D11, no DMA), PA3 TIM16_CH1 (D10).
+- ADC: A0-A5 are 1.8 V inputs behind amplifiers (PA8, PA9, PA10, PA12, PF3, PG15).
+- Morpho CN2/CN16 not soldered by default.
+
+## Programming
+
+- STM32CubeProgrammer 2.21.0 is installed (path in `~/.claude/docs/debug-probes.md`), with `STM32_SigningTool_CLI` and the external loader `ExternalLoader/MX25UM51245G_STM32N6570-NUCLEO.stldr` (selected with `-el`). Exact CLI line untested.
+- OpenOCD: Homebrew 0.12.0 and upstream have no N6 target; ST's fork has `tcl/target/stm32n6x.cfg` (would need building).
+- pyOCD: no built-in N6 target.
+- Dev boot needs only SWD load into RAM (CubeProgrammer or GDB via ST's GDB server).
+
+## Conflicts in the sources
+
+- UM:1033 puts LD3 on PB15/D13; Table 18 has D13 = PE15 and the BSP LED3 = PG0.
+- BSP COM2 (USART3 PD5/PF6) disagrees with UM Table 19 (PD8/PD9); trust the UM.
+- BSP XSPI init enables XSPI1_IRQn for XSPI2.
+- UM Fig. 9 shows a PSRAM block that nothing else mentions.
