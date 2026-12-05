@@ -64,6 +64,6 @@ USART1, USART2, UART4 and USB DFU (0483:DF11), STM32CubeProgrammer protocol (AN5
 
 ## Unresolved
 
-- Download buffer 0x34108000 (UM Table 19) vs 0x34180000 (figures, linker scripts).
+- Download buffer 0x34108000 (UM Table 19) vs 0x34180000 (figures, linker scripts). Phase 1 links the dev-boot image at 0x34180400 (UM3234 3.9.2 fig. 8 and ST's linker scripts agree), so the same address serves a later FSBL.
 - OTP word that disables serial-boot interfaces: UM says CONFIG_11, RM says CONFIG_2.
 - ROM uses XSPI1 swapped to port 2; Cube uses XSPI2 on port 2. Which instance the app should own.

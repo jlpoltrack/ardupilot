@@ -15,7 +15,12 @@ Everything here is unverified until run on a Nucleo-N657X0-Q. Add a line when a 
 - [ ] FPU context switch with FP use in several threads (passes on QEMU); FPDSCR reads 0x00040000 after startup (QEMU always reads LTPSIZE 4, so only the board proves the crt0 fix).
 - [ ] RT suite with ArduPilot's kernel debug options on the ALT port (passes on QEMU).
 - [ ] Stack overflow in a thread reaches ArduPilot's non-fatal report (`PORT_ENABLE_THREAD_PSPLIM` FALSE; passes on QEMU).
-- [ ] Idle WFI does not stop the system tick (LPEN bits).
+- [ ] Idle WFI does not stop the system tick (LPEN bits). Phase 1 sets no sleep clocks: keep WFI in idle off until they are.
+- [ ] Secure CPU reaches USART1/TIM2/GPIO through secure aliases with RIFSC at reset (Phase 1 relies on reading RM 6.3.2 / Table 79).
+- [ ] DWT CYCCNT counts in secure state (all clock-setup timeouts use it); recheck when booting from flash with debug closed.
+- [ ] HSE starts within the 2 ms delay (ST's example allows up to 100 ms).
+- [ ] Red LED is on PG10 (from our notes only; green PG0 and blue PG8 confirmed by ST's headers).
+- [ ] MPU has 16 regions on this silicon (MPU_TYPE.DREGION).
 - [ ] Cache line size: read CCSIDR (assumed 32 bytes).
 - [ ] DBGMCU IDCODE value on this silicon (ES_6).
 

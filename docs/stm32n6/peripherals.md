@@ -9,7 +9,7 @@
 | USART/LPUART (65, 66) | USARTv3 (H5, H7) | identical to H5 | `AP/UARTDriver.cpp:423-961` does its own DMA with `dmaStream*`: move to GPDMA. |
 | SPI (67) | SPIv4 (H5) | identical to H5 | SPIv4 implements only the SPI v2 API; `AP/SPIDevice.cpp:485-500` uses v1 config. Adapt, or add DMA3 to SPIv3. |
 | I2C (63) | I2Cv4 (H5) | identical | `AP/I2CDevice.cpp:210-243` timing table needs N6. I3C not needed. |
-| TIM1-18 (53-57) | TIMv1 | minor | New layout (CCR5 0x48, DCR 0x3DC, DMAR 0x3E0), selected only for G4 at `stm32_tim.h:518`. DCR.DBSS must name the burst trigger. No TIM18 instance. TIM9-14 have no DMA: PWM only. |
+| TIM1-18 (53-57) | TIMv1 | minor | New layout (CCR5 0x48, DCR 0x3DC, DMAR 0x3E0), now selected for G4 and N6 at `stm32_tim.h:518` (Phase 1). DCR.DBSS must name the burst trigger. TIM18 does exist (IRQ and enable bits in the device header), not yet in the registry. TIM3 is 16-bit (RM Table 502); system tick uses TIM2. TIM9-14 have no DMA: PWM only. |
 | GPDMA1 (19), HPDMA1 (18) | DMA3v1 (H5) | GPDMA minor, HPDMA adds registers | See below. |
 | USB OTG HS (73), USBPHYC (74) | OTGv1 | core identical, PHY glue new | No PHYSEL, different GCCFG, VBUS valid via GOTGCTL overrides (ES_4: VBUS sense unusable), USBPHYC_CR.FSEL. Two instances. |
 | SDMMC (30) | SDMMCv2 (H5) | identical | Family guard `hal_sdc_lld.c:45`. Internal IDMA, no GPDMA channel. |
