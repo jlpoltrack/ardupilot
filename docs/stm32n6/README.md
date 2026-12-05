@@ -43,7 +43,6 @@ No Nucleo yet (owner, 2026-12-04): each phase is done when it builds cleanly and
 
 ## Open questions
 
-- Stack overflow under ALT: accept PSPLIM's UsageFault, or add a software check that keeps ArduPilot's non-fatal stack-overflow report.
 - Boot model: XIP from 0x70100000 or copy to RAM (4.2 MB SRAM makes copy-to-RAM feasible and faster).
 - Parameter storage location in the 64 MB NOR.
 - Toolchain: keep local GCC 15.3 for the port, or prove the pinned GCC 10.
