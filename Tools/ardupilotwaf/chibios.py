@@ -518,6 +518,22 @@ class build_normalized_bins(Task.Task):
     def keyword(self):
         return "bin cleanup"
 
+class fsbl_header(Task.Task):
+    '''put the boot ROM's image header in front of an STM32N6 bootloader (FSBL)'''
+    color='CYAN'
+    def keyword(self):
+        return "Generating"
+    def run(self):
+        import stm32n6_fsbl
+        try:
+            image = stm32n6_fsbl.fsbl_image(self.inputs[0].read('rb'))
+        except ValueError as e:
+            Logs.error("FSBL header: %s" % e)
+            return 1
+        self.outputs[0].write(image, 'wb')
+    def __str__(self):
+        return self.outputs[0].path_from(self.generator.bld.bldnode)
+
 class build_intel_hex(Task.Task):
     '''build an intel hex file for upload with DFU'''
     color='CYAN'
@@ -566,13 +582,19 @@ def chibios_firmware(self):
         # the final bin is chosen from the internal and external ones below
         intf_bin = self.bld.bldnode.find_or_declare('patched/' + bin_name)
     raw_bin = intf_bin
-    if do_patch:
+    # an STM32N6 bootloader .bin is the image the boot ROM loads: header, then the linked image
+    fsbl_header = self.bld.env.BOOTLOADER and self.bld.env.BOOTLOADER_FSBL_HEADER
+    if do_patch or fsbl_header:
         raw_bin = self.bld.bldnode.find_or_declare('unpatched/' + bin_name)
     apj_target = self.bld.bldnode.find_or_declare('bin/' + link_output.change_ext('.apj').name)
 
     self.env.GIT_HEAD_HASH = self.bld.git_head_hash(short=True)
 
     self.create_task('generate_bin', src=elf, tgt=[raw_bin] + extf_bin)
+
+    if fsbl_header:
+        fsbl_task = self.create_task('fsbl_header', src=raw_bin, tgt=intf_bin)
+        fsbl_task.dep_nodes.append(self.bld.srcnode.find_node('Tools/ardupilotwaf/stm32n6_fsbl.py'))
 
     # we need to setup the app descriptor so the bootloader can validate the firmware
     if do_patch:
@@ -605,7 +627,8 @@ def chibios_firmware(self):
     if self.bld.env.USE_BOOTLOADER_FROM_BOARD:
         bootloader_board = self.bld.env.USE_BOOTLOADER_FROM_BOARD
     bootloader_bin = self.bld.srcnode.make_node("Tools/bootloaders/%s_bl.bin" % bootloader_board)
-    if self.bld.env.HAVE_INTEL_HEX:
+    # the hex files are flash images at 0x08000000, not for an image run from RAM
+    if self.bld.env.HAVE_INTEL_HEX and not self.bld.env.RAM_IMAGE_BUILD:
         if os.path.exists(bootloader_bin.abspath()):
             if int(self.bld.env.FLASH_RESERVE_START_KB) > 0:
                 hex_target = self.bld.bldnode.find_or_declare('bin/' + link_output.change_ext('_with_bl.hex').name)
