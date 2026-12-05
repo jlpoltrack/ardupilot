@@ -17,11 +17,11 @@ build = {
 # the secure aliases (0x1/0x3 prefixes) as the CPU runs all-secure.
 # TODO(N6): flags (DMA reach per master, MPU non-cacheable regions) and the
 # split below are placeholders until the DMA and MPU design exists.
-# AXISRAM3-6 (0x34200000, 1792 KB) are not here: they hold the image, see RAM_IMAGE.
+# AXISRAM3-7 (0x34200000, 2048 KB) are not here: they hold the image, see RAM_IMAGE.
 _DEV_BOOT_RAM_MAP = [
     (0x34064000, 624, 0),  # AXISRAM1, first segment: data, bss, heap, stacks
     (0x34000000, 400, 0),  # FLEXRAM, size for the reset TCM split
-    (0x3410E000, 456, 0),  # AXISRAM2 below the FSBL window, above boot ROM data and FLASH_RAM
+    (0x3410E000, 968, 0),  # AXISRAM2 above boot ROM context and FLASH_RAM (FSBL window free once the app runs)
     (0x30000000,  64, 2),  # DTCM, tightly coupled, fast
     (0x38000000,  32, 1),  # AHBSRAM1+2, DMA-capable candidate
 ]
@@ -72,10 +72,9 @@ mcu = {
         'PORT_ENABLE_THREAD_PSPLIM': 'FALSE',
     },
 
-    # RAM image (address, size-kb): from the FSBL window in AXISRAM2 (0x34180400, where
-    # the image loads in development boot) to the end of AXISRAM6.
-    # TODO(N6): past 511 KB the image is in AXISRAM3-6, the debugger must power them before the load
-    'RAM_IMAGE': (0x34180400, 2303),
+    # RAM image (address, size-kb): AXISRAM3-7, off at reset; the bootloader (flash boot) or
+    # Tools/scripts/stm32n6_devboot_load.sh (dev boot) powers them before the load
+    'RAM_IMAGE': (0x34200000, 2048),
     'LINKER_CONFIG': 'common_n657_ram.ld',
 }
 
