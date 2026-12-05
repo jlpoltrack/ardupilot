@@ -37,7 +37,7 @@
   - `shared_dma.h`: 32 ids on DMA3, 16 elsewhere unchanged.
   - `dma_resolver.py`: N6 path (`DMA_Map = None`, `STM32N6*`) assigns only GPDMA1's 16 channels; emits `STM32_DMA_STREAM_ID(1, n)` and `STM32_DMA3_REQ_*`, plus `STM32_<x>_DMA3_CHANNEL` masks for SPI/ADC/I2C LLDs; TIM9-14 and SDMMC go to unassigned.
   - Unproven: suspend interrupt on UART idle, FIFO contents at stop (counted as not transferred), a byte arriving during the RX-timer disable window, bdshot REQSEL switching, DMAR bursts without DBSS, HPDMA1.
-  - ChibiOS DMA3 driver issues found: `STM32_DMA3_CSR_FIFOL_MASK` is 7 bits (RM 19.8.8: 8); `dma3ChannelSuspend/Enable` use `CCR |=` and can re-enable a channel that just completed; `dma3ChannelDisable` ignores FIFO contents.
+  - ChibiOS DMA3 driver issues found: `STM32_DMA3_CSR_FIFOL_MASK` is 7 bits (RM 19.8.8: 8); `dma3ChannelSuspend/Enable` use `CCR |=` and can re-enable a channel that just completed; `dma3ChannelDisable` ignores FIFO contents. All three predate our work (pinned `9aebaf4a`) and are still in upstream trunk `fd2e59c34` (2026-05-31), in DMA3v1 and its twin GPDMAv1 (U5). ST's H5, U5 and N6 headers all give FIFOL 8 bits. Candidates to offer upstream once proven on hardware.
 - DShot: burst via DCR/DMAR with DBSS = 0001 (update) or 0010-0101 (CC1-4); bdshot reprograms REQSEL instead of `dmaSetRequestSource`. Risk: reset drops FIFO contents on capture timeout.
 
 ## Order of work (smallest first)
