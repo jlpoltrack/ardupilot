@@ -280,6 +280,10 @@ def ap_common_vehicle_libraries(bld):
     if bld.env.with_can or bld.env.HAL_NUM_CAN_IFACES:
         libraries.extend(COMMON_VEHICLE_DEPENDENT_CAN_LIBRARIES)
 
+    # set by the ChibiOS hwdef generator for an application with a WSPI flash device
+    if bld.env.WITH_FLASHIFACE:
+        libraries.append('AP_FlashIface')
+
     return libraries
 
 _grouped_programs = {}
