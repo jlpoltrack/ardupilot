@@ -100,6 +100,19 @@ typedef struct {
 #if STM32_HAS_GPIOK || defined(__DOXYGEN__)
   gpio_setup_t          PKData;
 #endif
+/* ports N to Q exist on STM32N6 only, other registries do not define them */
+#if defined(STM32_HAS_GPION) && STM32_HAS_GPION
+  gpio_setup_t          PNData;
+#endif
+#if defined(STM32_HAS_GPIOO) && STM32_HAS_GPIOO
+  gpio_setup_t          POData;
+#endif
+#if defined(STM32_HAS_GPIOP) && STM32_HAS_GPIOP
+  gpio_setup_t          PPData;
+#endif
+#if defined(STM32_HAS_GPIOQ) && STM32_HAS_GPIOQ
+  gpio_setup_t          PQData;
+#endif
 } gpio_config_t;
 
 /**
@@ -150,6 +163,22 @@ static const gpio_config_t gpio_default_config = {
   {VAL_GPIOK_MODER, VAL_GPIOK_OTYPER, VAL_GPIOK_OSPEEDR, VAL_GPIOK_PUPDR,
    VAL_GPIOK_ODR,   VAL_GPIOK_AFRL,   VAL_GPIOK_AFRH}
 #endif
+#if defined(STM32_HAS_GPION) && STM32_HAS_GPION
+  {VAL_GPION_MODER, VAL_GPION_OTYPER, VAL_GPION_OSPEEDR, VAL_GPION_PUPDR,
+   VAL_GPION_ODR,   VAL_GPION_AFRL,   VAL_GPION_AFRH},
+#endif
+#if defined(STM32_HAS_GPIOO) && STM32_HAS_GPIOO
+  {VAL_GPIOO_MODER, VAL_GPIOO_OTYPER, VAL_GPIOO_OSPEEDR, VAL_GPIOO_PUPDR,
+   VAL_GPIOO_ODR,   VAL_GPIOO_AFRL,   VAL_GPIOO_AFRH},
+#endif
+#if defined(STM32_HAS_GPIOP) && STM32_HAS_GPIOP
+  {VAL_GPIOP_MODER, VAL_GPIOP_OTYPER, VAL_GPIOP_OSPEEDR, VAL_GPIOP_PUPDR,
+   VAL_GPIOP_ODR,   VAL_GPIOP_AFRL,   VAL_GPIOP_AFRH},
+#endif
+#if defined(STM32_HAS_GPIOQ) && STM32_HAS_GPIOQ
+  {VAL_GPIOQ_MODER, VAL_GPIOQ_OTYPER, VAL_GPIOQ_OSPEEDR, VAL_GPIOQ_PUPDR,
+   VAL_GPIOQ_ODR,   VAL_GPIOQ_AFRL,   VAL_GPIOQ_AFRH}
+#endif
 };
 
 /*===========================================================================*/
@@ -175,6 +204,9 @@ static void stm32_gpio_init(void) {
 #if !EXT_FLASH_SIZE_MB // if we have external flash resetting GPIO might disable all comms with it
   rccResetAHB4(STM32_GPIO_EN_MASK);
 #endif
+  rccEnableAHB4(STM32_GPIO_EN_MASK, true);
+#elif defined(STM32N6)
+  rccResetAHB4(STM32_GPIO_EN_MASK);
   rccEnableAHB4(STM32_GPIO_EN_MASK, true);
 #elif defined(STM32F3)
   rccResetAHB(STM32_GPIO_EN_MASK);
@@ -220,6 +252,18 @@ static void stm32_gpio_init(void) {
 #endif
 #if STM32_HAS_GPIOK
   gpio_init(GPIOK, &gpio_default_config.PKData);
+#endif
+#if defined(STM32_HAS_GPION) && STM32_HAS_GPION
+  gpio_init(GPION, &gpio_default_config.PNData);
+#endif
+#if defined(STM32_HAS_GPIOO) && STM32_HAS_GPIOO
+  gpio_init(GPIOO, &gpio_default_config.POData);
+#endif
+#if defined(STM32_HAS_GPIOP) && STM32_HAS_GPIOP
+  gpio_init(GPIOP, &gpio_default_config.PPData);
+#endif
+#if defined(STM32_HAS_GPIOQ) && STM32_HAS_GPIOQ
+  gpio_init(GPIOQ, &gpio_default_config.PQData);
 #endif
 }
 

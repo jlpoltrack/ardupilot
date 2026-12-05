@@ -49,6 +49,11 @@
 #define WDG_RESET_CLEAR (1U<<23)
 #define WDG_RESET_IS_IWDG (1U<<29)
 #define WDG_RESET_IS_SFT (1U<<28)
+#elif defined(STM32N6)
+#define WDG_RESET_STATUS (RCC->RSR)
+#define WDG_RESET_CLEAR RCC_RSR_RMVF
+#define WDG_RESET_IS_IWDG RCC_RSR_IWDGRSTF
+#define WDG_RESET_IS_SFT RCC_RSR_SFTRSTF
 #else
 #error "Unsupported IWDG MCU config"
 #endif
