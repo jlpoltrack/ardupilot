@@ -23,7 +23,7 @@ RM = RM0486. Secure alias = non-secure alias + 0x10000000.
 - AXISRAM7 (CACHEAXI RAM): no SRAMSD; its clock (RCC_MEMENR.CACHEAXIRAMEN, bit 10) is off at reset, so it is usable only once that is set (RM 14 "Memory handling"; RAMCFG 10.4's "operates as internal RAM" means SRAM mode, not cache). Keep CACHEAXI_CR1.EN 0: cache mode hides it.
 - VENCRAM (0x34400000, 128 KB, contiguous after AXISRAM7): usable by the system when the video encoder is unused, after SYSCFG_VENCRAMCR.VENCRAM_EN = 1 and RCC_MEMENR.VENCRAMEN (bit 11) (RM 45.4.10). Not used yet.
 - Any access to AXISRAM3-7 or VENCRAM with its clock off freezes the system until a power cycle.
-- App image: AXISRAM3-7 (decided 2026-12-05, boot.md). Free for data: AXISRAM1, FLEXRAM, AXISRAM2 above 0x3410E000, TCMs, AHBSRAM.
+- App image: AXISRAM3-7 (decided 2026-12-05, boot.md). Free for data: AXISRAM1, FLEXRAM, AXISRAM2 above 0x3410E000, TCMs, AHBSRAM. Bootloader: [Bootloader RAM map](#bootloader-ram-map-phase-4-j4-2026-12-05).
 - ECC only on TCM and BKPSRAM. AXISRAM1/2 are erased by hardware on reset.
 - An access to a peripheral or RAM with its clock off freezes the system (RCC 14.6.9).
 - DMA reach (RM 2.1.2 and its Figure 1, the interconnect top view): there is no table, but the figure and text say:
@@ -55,9 +55,26 @@ RM = RM0486. Secure alias = non-secure alias + 0x10000000.
 - Who applies it: not the app. A reset from the app in dev boot loses the image (AXISRAM3-6 power down, the ROM waits for the debugger), and in flash boot the bootloader must have it set before it uses FLEXRAM.
   - App (`board.c`, `stm32n6_tcm_check()`, first thing in `__early_init`, before the ITCM copy): requires both the register (sizes and wait-state bits) and the core's SZ fields to equal `HAL_CM55TCMCR_SIZE`; otherwise it spins there. It never writes the register.
   - Dev boot: `Tools/scripts/stm32n6_devboot_load.sh` reads `HAL_CM55TCMCR_SIZE` from the build's hwdef.h (or a third argument), writes the register and resets the chip through CubeProgrammer if it differs, then powers AXISRAM3-7 and loads. It stops with "power-cycle the board" if the register holds another value.
-  - Bootloader (Phase 4, to do): built with the same `TCM_SIZE_KB`; in its `__early_init` in place of `stm32n6_tcm_check()` (which would stop it), before touching FLEXRAM or TCM, if the core's SZ fields differ from its `HAL_CM55TCMCR_SIZE`: write the register (both fields, one access), read it back; if it took, restore the ES_28 clock muxes and reset; if not, do not start the app and report that a power cycle is needed.
+  - Bootloader (Phase 4, J5 to do; the J4 build still runs the app's check): built with the same `TCM_SIZE_KB`; in its `__early_init` in place of `stm32n6_tcm_check()` (which would stop it), before touching FLEXRAM or TCM, if the core's SZ fields differ from its `HAL_CM55TCMCR_SIZE`: write the register (both fields, one access), read it back; if it took, restore the ES_28 clock muxes and reset; if not, do not start the app and report that a power cycle is needed.
 - Placement (both splits): vectors, code, constants and initialisers in the RAM image (0x34200000); ITCM from 0x10000400: interrupt handlers (`PORT_IRQ_ATTRIBUTES` = `__FASTRAMFUNC__`), `__FASTRAMFUNC__` and `__RAMFUNC__` code and H7's hot-code list (`common_extf.ld`: ChibiOS kernel and HAL, DMA, malloc, libm, AP_Math, ...), 34.4 KB, copied by crt1's `__init_ram_areas()` (area 1, `CRT0_AREAS_NUMBER 2`); the clock setup (`hal_lld.o`, `hal_safety.o`) stays out as it runs before the copy. DTCM: main stack 0x30000000 (1.5 KB), process stack 0x30000600 (7 KB), the rest from 0x30004000 a fast heap (flag 2). AXISRAM1: `.data`, `.bss` and the first heap. AHBSRAM: DMA3 link window (1 KB, `__dma3_base__` 0x38000000) and the DMA heap.
 - Not moved: the vector table stays in the image (H7's external-flash builds copy it to DTCM; here it is already in RAM and cached); hot constants (H7's `.ramdata` in DTCM) stay in the image. ITCM left after the code is not a heap (it would need the code size at generation time); with `256 256` that is about 220 KB to fill with hot code once measured.
+
+## Bootloader RAM map (Phase 4, J4, 2026-12-05)
+
+The bootloader runs as the boot ROM's FSBL (boot.md, Bootloader as FSBL). `tcm_split()` in `STM32N657xx.py` returns its `RAM_MAP_BOOTLOADER`; `RAM_IMAGE_BOOTLOADER` is its image. Builds only.
+
+| Region | Address | Size | Use |
+|---|---|---|---|
+| AXISRAM2 (ROM's FSBL window) | 0x34180000 | 1 KB | header, copied by the ROM, unused |
+| `ramimage` | 0x34180400 | 255 KB | vectors, code, constants, `.data` initialisers (link limit) |
+| DTCM | 0x30000000 | 16 KB | main stack 0x30000000 (1.5 KB), process stack 0x30000600 (7 KB) |
+| AXISRAM1 (`ram0`) | 0x34064000 | 624 KB | `.data`, `.bss`, first heap (flag 4) |
+| DTCM after the stacks | 0x30004000 | 112 KB | heap (flag 2) |
+| AHBSRAM | 0x38000000 / 0x38000400 | 1 + 31 KB | DMA3 link window / DMA heap (flag 1, non-cacheable) |
+
+- Avoided: the ROM context 0x34100000-0x34106000 and the rest of AXISRAM2 below the window (UM Table 19's other download address, see boot.md Unresolved), the app image 0x34200000+ (AXISRAM3-7, unpowered at reset: any access hangs), FLEXRAM and the DTCM above 128 KB (their size depends on the TCM split, which the bootloader must apply first, J5). The DTCM heap is 112 KB whatever `TCM_SIZE_KB` says.
+- `HAL_RAM0_START` is 0x34064000 in both bootloader and app: the generator takes it from the first `RAM_MAP_BOOTLOADER` entry for both, so a `RAM_RESERVE_START` block for bootloader-app comms would line up.
+- Stacks in DTCM need `CRT0_TCM_ENABLE` (set for every N6 build by `startup_stm32n6xx.mk`). `CRT0_AREAS_NUMBER` is 1: no ITCM code to copy.
 
 ## External windows (RM 2.3.2, 27, 28)
 

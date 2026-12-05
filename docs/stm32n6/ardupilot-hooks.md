@@ -7,7 +7,7 @@
 `MCU <series> <type>` loads `STM32<type>.py` by name (`:152-161`). Series checks to extend:
 
 - `:168` F1 pin types; `:179` I2C DMA exclusion; `:763, 797` FDCAN (`STM32H7`/`STM32G4`; N6 added in Phase 5).
-- `:836-886` `get_flash_pages_sizes()` raises for unknown series. No internal flash: use a small `FLASH_SIZE_KB` placeholder as H750 boards do.
+- `:836-886` `get_flash_pages_sizes()` raises for unknown series. No internal flash: on an MCU with `RAM_IMAGE`, `FLASH_SIZE_KB` is the app slot (at most the RAM image size; Phase 4, below).
 - `:960-963` SDMMC; `:1109` HW RNG.
 - `:1274-1322` CPU flags; only `ARM_MATH_CM4/CM7`.
 - `:1456-1560` linker script generation: external flash base hard-coded 0x90000000 (`:1468`, `:1219` `APP_START_ADDRESS`); Nucleo is 0x70000000. `:1504` rejects more than 32 MB (24-bit addressing). Done in Phase 4 (MCU-file keys, below).
@@ -42,8 +42,8 @@ Hooks the copter build for `Nucleo-N657X0-Q` uses. Everything is keyed on the MC
 
 - MCU file keys read by the generator and makefiles:
   - `build['CHIBIOS_PORT_MK']`: kernel port makefile; `chibios_board.mk` falls back to ARMv7-M when it is not set.
-  - `mcu['RAM_IMAGE']` (address, size in KB): the RAM the image is loaded into and runs from. `get_ram_image()` returns it for application builds; `write_ldscript()` then writes a `ramimage` region in place of `flash`, and `FLASH_LOAD_ADDRESS` is its start.
-  - `mcu['LINKER_CONFIG']`: `common_n657_ram.ld` (vectors, code, constants and `.data` initialisers in `ramimage`; stacks aligned to 32; `.dma3` with `__dma3_base__`).
+  - `mcu['RAM_IMAGE']` (address, size in KB): the RAM the image is loaded into and runs from. `get_ram_image()` returns it for application builds (and `RAM_IMAGE_BOOTLOADER` for bootloaders, Phase 4); `write_ldscript()` then writes a `ramimage` region in place of `flash`, and `FLASH_LOAD_ADDRESS` is the start of `RAM_IMAGE` in both.
+  - `mcu['LINKER_CONFIG']`: `common_n657_ram.ld` (vectors, code, constants and `.data` initialisers in `ramimage`; stacks aligned to 32; `.dma3` with `__dma3_base__`). Bootloader: `common_n657_bl.ld`, the same without the ITCM code (Phase 4).
   - `mcu['CPU_FLAGS']`: a `-mcpu=<cortex>+<ext>` flag becomes the makefile's `MCU` (here `cortex-m55+nomve`); `chibios_common.mk` leaves `-mfpu` out for cortex-m55.
   - `mcu['DEFINES']`: `HAL_NO_FLASH_SUPPORT` (empties `flash.c`) and the ALT port options (`PORT_USE_FPU_FAST_SWITCHING 1`, `PORT_MPU_INITIALIZE FALSE`, `PORT_ENABLE_THREAD_PSPLIM FALSE`).
 - Memory (2026-12-05): hwdef key `TCM_SIZE_KB <itcm> <dtcm>`; when the MCU file has `tcm_split()`, `get_mcu_config()` takes `RAM_MAP*`, `INSTRUCTION_RAM`, `DATA_RAM` and `CM55TCMCR_SIZE` from it. A RAM image with `INSTRUCTION_RAM` gets `instram`/`dataram`/`dma3ram` linker regions (`DMA3_RAM` key), `CRT0_AREAS_NUMBER 2`, `__RAMFUNC__`/`__FASTRAMFUNC__`, `PORT_IRQ_ATTRIBUTES` and `HAL_CM55TCMCR_SIZE`. `board.c` (`STM32N6`): TCM check and MPU setup first in `__early_init`. `malloc.c` and `bouncebuffer.c` take the H7 cache paths. waf `chibios.py`: `HAL_DISABLE_DCACHE` for `--debug` N6 builds.
@@ -84,10 +84,25 @@ Hooks the copter build for `Nucleo-N657X0-Q` uses. Everything is keyed on the MC
 
 ## Bootloader (`Tools/AP_Bootloader/`)
 
-- `support.cpp` MCU descriptors and silicon revisions by IDCODE (ES_6: N6 IDCODE reads wrong); add `mcu_n6.h`.
+- `support.cpp` MCU descriptors and silicon revisions by IDCODE (ES_6: N6 IDCODE reads wrong); `mcu_n6.h` added in J4.
 - `board_types.txt`: `AP_HW_NUCLEO_N657X0Q 1178` (done in Phase 5; new IDs must be in 1001-7199, `check_branch_conventions.py`).
 - `bl_protocol.cpp:259-262, 285-286, 346`: external-flash start, `BOOT_FROM_EXT_FLASH`, jump.
-- On N6 the ArduPilot bootloader would itself be the FSBL (header, loaded to 0x34180400 by the ROM).
+- On N6 the ArduPilot bootloader is itself the FSBL (header, loaded to 0x34180400 by the ROM).
+
+### Phase 4 status: bootloader build (J4, 2026-12-05)
+
+Builds only; boot logic is J5 (list in boot.md, Bootloader as FSBL). Every key is new or read only when the MCU file sets it, so other boards generate the same files (39 configs byte-identical, below).
+
+- `STM32N657xx.py`: `RAM_IMAGE_BOOTLOADER` (0x34180400, 255 KB), `LINKER_CONFIG_BOOTLOADER` (`common_n657_bl.ld`), `BOOTLOADER_FSBL_HEADER`, and `RAM_MAP_BOOTLOADER` from `tcm_split()` (memory-security.md, Bootloader RAM map).
+- `chibios_hwdef.py`:
+  - `get_ram_image()` returns `RAM_IMAGE_BOOTLOADER` for bootloaders, so the ldscript has `ramimage` there; bootloaders get no `instram` region and `CRT0_AREAS_NUMBER` 1.
+  - `FLASH_LOAD_ADDRESS` is the app's `RAM_IMAGE` start in app and bootloader builds; with `FLASH_BOOTLOADER_LOAD_KB 0` and `APP_START_OFFSET_KB 0` the bootloader's `APP_START_ADDRESS` and `AP_CheckFirmware` look at 0x34200000. `FLASH_SIZE_KB` (`BOARD_FLASH_SIZE`) is the app slot and must not exceed `RAM_IMAGE` (configure error).
+  - The bootloader's heap and kernel options follow its RAM image size (255 KB), not `FLASH_BOOTLOADER_LOAD_KB` (0): heap, semaphores and memcore on, as for bootloaders with 128 KB or more of flash.
+  - `copy_common_linkerscript()` takes `LINKER_CONFIG_BOOTLOADER` for bootloaders when set (else `common.ld`).
+  - waf env: `BOOTLOADER_FSBL_HEADER` (bootloaders), `RAM_IMAGE_BUILD` (any build linked into a RAM image).
+- `Tools/ardupilotwaf/chibios.py`: task `fsbl_header` (module `stm32n6_fsbl.py`) turns `unpatched/AP_Bootloader.bin` into `bin/AP_Bootloader.bin` with the ROM header; no intel hex for `RAM_IMAGE_BUILD`. `Tools/scripts/build_bootloaders.py`: no `_bl.hex` for an image starting with `STM2`, and refuses to sign one.
+- Nucleo: `hwdef-bl.dat` (USB OTG1, USART1, LEDs PG0/PG8, XSPI2 pins and `mx25um`, `TCM_SIZE_KB 64 128`, `FLASH_SIZE_KB 2048`); the app's `FLASH_SIZE_KB` placeholder 128 became 2048, the app slot (see README Phase 4 for what that switches on).
+- `Tools/AP_Bootloader`: `mcu_n6.h`; `support.cpp` and `bl_protocol.cpp` N6 stubs marked `TODO(N6 J5)`.
 
 ## How H7 external-flash boards work
 
@@ -101,7 +116,7 @@ Hooks the copter build for `Nucleo-N657X0-Q` uses. Everything is keyed on the MC
 MCU STM32N6xx STM32N657xx
 APJ_BOARD_ID AP_HW_NUCLEO_N657X0Q
 OSCILLATOR_HZ 48000000
-FLASH_SIZE_KB 128
+FLASH_SIZE_KB 2048
 FLASH_RESERVE_START_KB 0
 define HAL_USE_EMPTY_STORAGE 1
 define HAL_STORAGE_SIZE 16384

@@ -54,7 +54,7 @@ SPI and I2C (2026-12-05, peripherals.md "SPI and I2C"):
 - [ ] MX25UM51245G works through `AP_FlashIface` in octal DTR.
 - [ ] Flash reads `C2 80 3A`, and CR2 0x40000000 shows the default-mode OTP bits unburned (powers up in 1-line).
 - [ ] Highest XSPI 1-line clock without the HSLV fuse; 2 MB copy time.
-- [ ] Boot ROM loads an unsigned (`-nk`) FSBL from flash.
+- [ ] Boot ROM loads an unsigned (`-nk`) FSBL from flash (with our header: Phase 4, bootloader as FSBL).
 
 ## Phase 4 (XSPI driver)
 
@@ -77,6 +77,16 @@ Run `examples/mx25um_test` on the Nucleo (`./waf --targets examples/mx25um_test`
 - [ ] 2 MB read time (READ4B `13h`, 1-line, 50 MHz, 4 KB per command): expected a little over 0.34 s (2 MB x 8 bits / 50 MHz) plus the per-command and interrupt overhead. Record it; it is the bootloader's copy time with this driver.
 - [ ] No `MX25UM: WPSEL set` line at init (WPSEL is OTP; if set, block protection may refuse program and erase, shown as P_FAIL/E_FAIL).
 - [ ] Reset during an erase (press reset in the ~220 ms erase window, a few tries): after the restart `init` still reads the ID within its 100 ms wait.
+
+## Phase 4 (bootloader as FSBL, J4 build)
+
+Build and programming in boot.md (Bootloader as FSBL). The J4 bootloader never starts the app and cannot program it (stubs until J5); these checks prove the ROM takes it and it runs.
+
+- [ ] Program `Tools/bootloaders/Nucleo-N657X0-Q_bl.bin` at 0x70000000 with CubeProgrammer and the external loader in dev boot (the boot.md CLI line is untested: fix it here if it needs other options), read it back and compare.
+- [ ] The ROM accepts our header with zero padding (ST writes random bytes at 0xA8-0x23F): flash boot (JP1 1-2, JP2 1-2), power cycle; a debugger attached afterwards (HOTPLUG) finds the PC in the bootloader (0x3418xxxx) and 0x34180000 holds the header. If the ROM falls through to serial boot instead (USB DFU 0483:DF11 appears), compare the image with `STM32_SigningTool_CLI -bin unpatched/AP_Bootloader.bin -nk -of 0x80000000 -t fsbl -hv 2.3` output.
+- [ ] Bootloader runs in flash boot: the green LED (PG0) blinks; USB CN8 enumerates as `Nucleo-N657X0-Q-BL` (VID/PID 1209:5741) and `Tools/scripts/uploader.py --identify` reports board ID 1178, flash size 2097152 on USB and on the VCP (USART1, 115200). Expected from the stubs: chip ID 0, "STM32N6???" description; an upload fails at the first program command.
+- [ ] Bootloader state at `main`: MSP in DTCM (0x30000600 at reset), `.data` at 0x34064000 intact, nothing written to 0x34100000-0x34106000 (compare the ROM context before and after), AXISRAM3-7 untouched (still powered down: `RCC_MEMENR` bits 0-3 and 10 clear).
+- [ ] The same ELF loaded in dev boot at 0x34180400 (`Nucleo-N657X0-Q_bl.elf`) behaves the same, for debugging without reflashing.
 
 ## Phase 3 memory (TCM, caches, MPU)
 

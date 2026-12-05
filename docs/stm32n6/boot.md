@@ -28,7 +28,7 @@ The ROM reopens debug and loops. The debugger loads an image into AXISRAM and ru
 
 - Header v2.3, magic `STM2`, signature field, then checksum, length, entry point (0x70), load address (0x78), version (0x80), extension flags (0x84). Padding header makes it 0x400 long.
 - An open device (CLOSED_UNLOCKED, OTP18 secure_boot = 0) runs unsigned images; a failed check does not stop the boot (UM 2.1.4, 5.1).
-- Unsigned header: `STM32_SigningTool_CLI -bin X.bin -nk -of 0x80000000 -t fsbl -o X-trusted.bin -hv 2.3` (add `-align` with CubeProgrammer 2.21+).
+- Unsigned header: `STM32_SigningTool_CLI -bin X.bin -nk -of 0x80000000 -t fsbl -o X-trusted.bin -hv 2.3` (add `-align` with CubeProgrammer 2.21+). The ArduPilot build writes the same header itself (see [Bootloader as FSBL](#bootloader-as-fsbl-phase-4-j4)).
 - Anti-rollback (monotonic counter in OTP20/21) applies only in CLOSED_LOCKED.
 
 ## State at FSBL entry (UM 3.12, 3.2.2)
@@ -113,6 +113,34 @@ NOR layout (64 MB MX25UM51245G):
 | 0x400000 | to 64 MB | Free; tests use a scratch block here (`examples/mx25um_test` at 0x400000) |
 
 ArduPilot side done 2026-12-05 (builds only): `WSPIDevice` and `chibios_hwdef.py` take XSPI (ardupilot-hooks.md); the Nucleo hwdef declares the XSPI2 pins and the device `mx25um`; `AP_FlashIface_MX25UM` drives the flash with fixed 1-line commands (peripherals.md, XSPI). The flash's 64 KB block is the erase sector, so each layout entry is block-aligned. For N6 the generator takes the flash window base 0x70000000 and the 64 MB limit from `STM32N657xx.py` (`EXT_FLASH_BASE`, `EXT_FLASH_MAX_MB`), for the bootloader's `EXT_FLASH_SIZE_MB` path (J4).
+
+## Bootloader as FSBL (Phase 4, J4)
+
+Done 2026-12-05 (builds only, nothing run): the ArduPilot bootloader builds as the ROM's FSBL. Its boot logic is not there yet (J5, list below): today it talks the bootloader protocol over USB and USART1 but never starts the app.
+
+- Build: `./waf configure --board Nucleo-N657X0-Q --bootloader && ./waf bootloader`, or `Tools/scripts/build_bootloaders.py Nucleo-N657X0-Q`, which copies the results to `Tools/bootloaders/`.
+- Link: code, vectors and initialisers in `ramimage` at 0x34180400, 255 KB (the ROM's window starts at 0x34180000 with the 1 KB header). Over 255 KB is a link error, so the flashed image (header included) stays within the 256 KB FSBL1 slot and FSBL2 at 0x40000 stays possible. Nothing is copied to ITCM: all code runs where the ROM put it. RAM map in memory-security.md (Bootloader RAM map). Linker script `common_n657_bl.ld`, MCU-file keys in ardupilot-hooks.md.
+- App location for the bootloader: `FLASH_LOAD_ADDRESS` 0x34200000 (the app's RAM image), `BOARD_FLASH_SIZE` 2048, `FLASH_BOOTLOADER_LOAD_KB` 0, `APP_START_OFFSET_KB` 0, so `APP_START_ADDRESS` and `AP_CheckFirmware` point at the RAM copy. `EXT_FLASH_SIZE_MB` stays 0: that is H7's XIP path (JEDEC driver, `start_xip_mode`).
+- Header: `Tools/ardupilotwaf/stm32n6_fsbl.py`, run by waf after objcopy for bootloaders of MCUs with `BOOTLOADER_FSBL_HEADER`. v2.3 as in [Header and signing](#header-and-signing-um-41): magic `STM2`, zero signature, checksum = byte sum from 0x240 to the end, version 0x00020300, length = size - 0x240, entry = vector 1 (Thumb bit set), load address 0xFFFFFFFF, extension flags 0x80000000, padding extension `ST\xFF\xFF` length 0x1A0 with zero padding, zeros to 0x400, payload padded with zeros to 32 bytes; refuses an image over 256 KB or a reset vector outside the image. ST fills the padding extension (0xA8-0x23F, outside the checksum) with random bytes, we write zeros (hardware check: the ROM accepts it).
+- Test: `Tools/ardupilotwaf/tests/test_stm32n6_fsbl.py` (pytest, run by CI with `Tools/ardupilotwaf/tests/`): header fields on a synthetic image, and, with `STM32N6_FSBL_REF=<ST .bin>` and its `-trusted.stm32` next to it, byte equality with ST's image except 0xA8-0x23F. Passes against ST's STM32N6570-DK OpenBootloader pair (vendor files, not in the tree).
+- Outputs: `build/<board>/bin/AP_Bootloader.bin` is the header image (what goes at NOR offset 0), `unpatched/AP_Bootloader.bin` the bare image at 0x34180400. `Tools/bootloaders/` gets `Nucleo-N657X0-Q_bl.bin` (header image) and `_bl.elf` (symbols, or a dev-boot load at 0x34180400; git-ignored as `*.elf`); no `_bl.hex`, as the script's hex files sit at 0x08000000 (internal flash). `build_bootloaders.py` refuses `--signing-key` for a header image (signing would change it after the checksum). The app build makes no intel hex for an image run from RAM either. The `_bl.bin` is not committed yet, as it cannot start an app (proposed 2026-12-05, for the owner).
+- Size: 19808 bytes with the header (text 18676, data 96; GCC 15.3).
+
+Programming the NOR (untested CLI line, from ST's Nucleo FSBL instructions and `~/.claude/docs/debug-probes.md`):
+
+1. Jumpers for dev boot (JP2 at 2-3), power up: the ROM waits for the debugger.
+2. `STM32_Programmer_CLI -c port=SWD mode=HOTPLUG -el <CubeProgrammer>/bin/ExternalLoader/MX25UM51245G_STM32N6570-NUCLEO.stldr -d Tools/bootloaders/Nucleo-N657X0-Q_bl.bin 0x70000000 -v` (0x70000000 is NOR offset 0 through the loader's memory-mapped window).
+3. Jumpers for flash boot (JP1 1-2, JP2 1-2), power cycle: the ROM loads the image to 0x34180000 and runs it at 0x34180400.
+
+Never run ST's FSBL examples or templates unmodified on this board: they burn the one-way `HSLV_VDDIO3` OTP fuse unless built with `NO_OTP_FUSE` (and set `VDDIO3VRSEL` even then).
+
+Left for J5 (stubs marked `TODO(N6 J5)` in `Tools/AP_Bootloader`):
+
+- `jump_to_app()` (`bl_protocol.cpp`): returns at once. To do: power AXISRAM3-7, copy the app from NOR 0x100000 to 0x34200000, check it, stop USB/UART/XSPI, restore the ES_28 clock muxes, MPU, caches, VTOR, jump. It must not read 0x34200000 before the RAM is powered (that hangs the bus).
+- `flash_init()`, `flash_func_*` (`support.cpp`): no sectors, reads 0xFFFFFFFF, writes and erases fail, so an upload stops at the first program command. To do: the NOR app slot through `AP_FlashIface_MX25UM` (64 KB blocks; the 16-byte ECC chunk note in ardupilot-hooks.md) and `AP_FlashIface` in the bootloader's libraries (`Tools/AP_Bootloader/wscript`).
+- `get_mcu_id()` (`support.cpp`): returns 0 without reading DBGMCU, which needs `ck_sys_dbg` (`DBGMCU_CR.DBGCLKEN`, RM0486 78) and reads wrong on rev B (ES_6; the ROM register at 0x18001004 instead). `mcu_n6.h` has DEV_ID 0x486 and revisions A 0x1000, B 0x2000.
+- Early init (`board.c`): the bootloader still runs the app's `stm32n6_tcm_check()`, which passes after a power-on reset with the Nucleo's reset split and spins otherwise; J5 applies the split instead (memory-security.md).
+- `AP_Bootloader.cpp`: the NOR init where H7 boards start `ext_flash` (`EXT_FLASH_SIZE_MB` path), XSPI handover from the ROM (XSPI1 swapped onto port 2).
 
 ## Unresolved
 
