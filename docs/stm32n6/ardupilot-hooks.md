@@ -1,6 +1,6 @@
 # ArduPilot hook points for a new MCU family
 
-`H` = `libraries/AP_HAL_ChibiOS/hwdef`. Line numbers as of upstream `372f21f6f5`.
+`H` = `libraries/AP_HAL_ChibiOS/hwdef`. Line numbers as of upstream `372f21f6f5`. The lists below are the survey; what Phase 3 did with each hook is under [Phase 3 status](#phase-3-status-2026-12-05).
 
 ## `H/scripts/chibios_hwdef.py`
 
@@ -35,6 +35,23 @@ Model on `STM32H730xx.py` (external-flash-only). Holds: `build` (STARTUP_MK, PLA
 ## Libraries
 
 `AP_HAL/AP_HAL_Boards.h:330-334`, `AP_HAL/board/chibios.h:163, 197-232`, and in `AP_HAL_ChibiOS/`: `Storage.h`, `system.cpp`, `Util.cpp`, `SPIDevice.cpp`, `GPIO.cpp`, `AnalogIn.cpp`, `CANFDIface.cpp`, `I2CDevice.cpp`, `UARTDriver.cpp`, `WSPIDevice.cpp` (`:42-93` QUADSPI/OCTOSPI only), `HAL_ChibiOS_Class.cpp`, `sdcard.cpp`, `USB_MSD.cpp`.
+
+## Phase 3 status (2026-12-05)
+
+Hooks the copter build for `Nucleo-N657X0-Q` uses. Everything is keyed on the MCU file or on `STM32N6`, so other boards generate and build as before.
+
+- MCU file keys read by the generator and makefiles:
+  - `build['CHIBIOS_PORT_MK']`: kernel port makefile; `chibios_board.mk` falls back to ARMv7-M when it is not set.
+  - `mcu['RAM_IMAGE']` (address, size in KB): the RAM the image is loaded into and runs from. `get_ram_image()` returns it for application builds; `write_ldscript()` then writes a `ramimage` region in place of `flash`, and `FLASH_LOAD_ADDRESS` is its start.
+  - `mcu['LINKER_CONFIG']`: `common_n657_ram.ld` (vectors, code, constants and `.data` initialisers in `ramimage`; stacks aligned to 32; `.dma3` with `__dma3_base__`).
+  - `mcu['CPU_FLAGS']`: a `-mcpu=<cortex>+<ext>` flag becomes the makefile's `MCU` (here `cortex-m55+nomve`); `chibios_common.mk` leaves `-mfpu` out for cortex-m55.
+  - `mcu['DEFINES']`: `HAL_NO_FLASH_SUPPORT` (empties `flash.c`), `AP_FASTBOOT_ENABLED 0`, and the ALT port options (`PORT_USE_FPU_FAST_SWITCHING 1`, `PORT_MPU_INITIALIZE FALSE`, `PORT_ENABLE_THREAD_PSPLIM FALSE`).
+- Generator: `STM32_DMA3_REQUIRED` instead of `STM32_DMA_REQUIRED` for series `STM32N6`. No `ARM_MATH_CM55`: nothing reads the `ARM_MATH_CM*` defines.
+- `H/common/`: `mcuconf.h` includes `stm32n6_mcuconf.h`; `board.c` sets up ports N-Q and enables GPIO clocks on AHB4; `watchdog.c` reads the reset cause from `RCC->RSR`; `stm32_util.c/.h` count N6 as a GPIOv2 family.
+- Libraries: `GPIO.cpp/.h` and `UARTDriver.cpp` count N6 in the GPIOv2 and USARTv3 family lists (pin mode save and restore, inversion and swap options).
+- ChibiOS: `STM32_SYS_CK` and `STM32_CORE_CK` in the N6 `hal_lld.h` (both the CPU clock); `SystemCoreClock` as initialized data, for `sysperf.c`.
+- Switched off in the board hwdef: crash dump (`AP_CRASHDUMP_ENABLED 0`; CrashCatcher's assembly is ARMv7-M, and the generator would turn the flash backend on by default from `FLASH_SIZE_KB` 2048), ADC (`HAL_USE_ADC FALSE`), gyro FFT (`HAL_GYROFFT_ENABLED 0`; `chibios.py` links a CMSIS-DSP library only for cortex-m4 and cortex-m7).
+- Not done, no driver in the N6 platform yet: the I2C, SPI, ADC, FDCAN, XSPI, SDMMC, RNG and USB hooks listed above.
 
 ## Bootloader (`Tools/AP_Bootloader/`)
 

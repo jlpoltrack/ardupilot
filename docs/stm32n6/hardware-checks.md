@@ -32,6 +32,10 @@ Everything here is unverified until run on a Nucleo-N657X0-Q. Add a line when a 
 
 ## Phase 3 onwards
 
+- [ ] The debugger takes AXISRAM3 out of shutdown before it loads the ArduPilot image: the image starts at 0x34180400 and runs past 0x34200000 (RAMCFG `SRAMSD` cleared, then the `RCC_MEMENR` enable bit, as `hal_lld_axisram_enable()` does). Note what a load without it does.
+- [ ] `stm32_clock_init()` switching AXISRAM3-6 on again leaves the code already loaded there intact.
+- [ ] `SystemCoreClock` reads 600000000 once `main` runs (initialized data since the Phase 3 fix).
+- [ ] IWDG starts with no RCC enable bit and a watchdog reset is reported as such (`RCC->RSR` flags, `watchdog.c`).
 - [ ] ArduPilot boots and talks MAVLink over the VCP.
 - [ ] ES_28 clock-mux restore makes software reset reliable.
 - [ ] MX25UM51245G works through `AP_FlashIface` in octal DTR.
