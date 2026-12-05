@@ -33,7 +33,7 @@ UM = UM3417, SCH = MB1940 schematic.
 - STM32CubeProgrammer 2.21.0 is installed (path in `~/.claude/docs/debug-probes.md`), with `STM32_SigningTool_CLI` and the external loader `ExternalLoader/MX25UM51245G_STM32N6570-NUCLEO.stldr` (selected with `-el`). Exact CLI line untested.
 - OpenOCD: Homebrew 0.12.0 and upstream have no N6 target; ST's fork has `tcl/target/stm32n6x.cfg` (would need building).
 - pyOCD: no built-in N6 target.
-- Dev boot needs only SWD load into RAM (CubeProgrammer or GDB via ST's GDB server).
+- Dev boot needs only SWD load into RAM (CubeProgrammer or GDB via ST's GDB server). ArduPilot: `Tools/scripts/stm32n6_devboot_load.sh` (powers AXISRAM3-7, loads at 0x34200000, starts).
 
 ## Conflicts in the sources
 

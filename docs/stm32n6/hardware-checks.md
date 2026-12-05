@@ -32,8 +32,9 @@ Everything here is unverified until run on a Nucleo-N657X0-Q. Add a line when a 
 
 ## Phase 3 onwards
 
-- [ ] The debugger takes AXISRAM3 out of shutdown before it loads the ArduPilot image: the image starts at 0x34180400 and runs past 0x34200000 (RAMCFG `SRAMSD` cleared, then the `RCC_MEMENR` enable bit, as `hal_lld_axisram_enable()` does). Note what a load without it does.
-- [ ] `stm32_clock_init()` switching AXISRAM3-6 on again leaves the code already loaded there intact.
+- [ ] `Tools/scripts/stm32n6_devboot_load.sh` works in dev boot: CubeProgrammer HOTPLUG connect and halt, the RAMCFG read-backs show `SRAMSD` clear, `RCC_MEMENR` reads back with bits 0-3 and 10 set, the `.bin` verifies at 0x34200000, and `-g` starts it (takes MSP and PC from the vector table?). Never read AXISRAM3-7 before the enable: it freezes the system until a power cycle (RM0486 14).
+- [ ] AXISRAM7 (CACHEAXI RAM) works as plain RAM with only `CACHEAXIRAMEN` set and `CACHEAXI_CR1.EN` 0 (RM says so; whether `CACHEAXIEN` in AHB5ENR is also needed is not stated). Only matters once the image passes 1792 KB.
+- [ ] `stm32_clock_init()` switching AXISRAM3-6 on again leaves the code already loaded there intact, and switching the system bus clocks (sysd/IC11 feeds AXISRAM3-6) while running from them does not glitch.
 - [ ] `SystemCoreClock` reads 600000000 once `main` runs (initialized data since the Phase 3 fix).
 - [ ] IWDG starts with no RCC enable bit and a watchdog reset is reported as such (`RCC->RSR` flags, `watchdog.c`).
 - [ ] ArduPilot boots and talks MAVLink over the VCP.

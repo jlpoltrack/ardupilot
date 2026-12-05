@@ -20,6 +20,10 @@ RM = RM0486. Secure alias = non-secure alias + 0x10000000.
 - TCM split is set once per reset in SYSCFG_CM55TCMCR (reset 0x87: ITCM 64 KB, DTCM 128 KB). Options: ITCM 64/128/256 KB, DTCM 128/256 KB, the extra taken from FLEXRAM (RM 10 Table 36: ITCM +64 or +192 KB, DTCM +128 KB); a reboot is needed to change it. The extended part has 1 wait state; DS14791 Table 25 rates 600/800 MHz with "Base-TCM 0 wait states, Flex-TCM 1 wait state", so keep ITCMWSDISABLE/DTCMWSDISABLE clear. As TCM, FLEXMEM spends a quarter of its cells on ECC (ITCM +64 KB uses 80 KB, +192 KB uses 240 KB; DTCM +128 KB uses 160 KB); the whole 400 KB as TCM leaves no FLEXRAM. Baseline equals H743 (ITCM 64, DTCM 128); growing ITCM resembles H723/H730's option-byte TCM sharing.
 - TCM plan (reset split decided by owner 2026-12-05 as the Phase 3 start): reset split first. ITCM: interrupt handlers (`PORT_IRQ_ATTRIBUTES` = `__FASTRAMFUNC__`) and hot code picked from CPU measurements, copied at startup (needs the `CRT0_INIT_RAMFUNCS` block in `crt0_v8m-ml.S`). DTCM: stacks and ArduPilot's fast heap (flag 2), not DMA buffers until GPDMA reach to TCM is known. Grow to ITCM 128/DTCM 256 if measurements justify it; FLEXRAM's 400 KB is otherwise plain RAM.
 - AXISRAM3-6: clear RAMCFG_AXISRAMxCR.SRAMSD, read back, then set the RCC_MEMENR bit. Clocked by sysd (IC11).
+- AXISRAM7 (CACHEAXI RAM): no SRAMSD; its clock (RCC_MEMENR.CACHEAXIRAMEN, bit 10) is off at reset, so it is usable only once that is set (RM 14 "Memory handling"; RAMCFG 10.4's "operates as internal RAM" means SRAM mode, not cache). Keep CACHEAXI_CR1.EN 0: cache mode hides it.
+- VENCRAM (0x34400000, 128 KB, contiguous after AXISRAM7): usable by the system when the video encoder is unused, after SYSCFG_VENCRAMCR.VENCRAM_EN = 1 and RCC_MEMENR.VENCRAMEN (bit 11) (RM 45.4.10). Not used yet.
+- Any access to AXISRAM3-7 or VENCRAM with its clock off freezes the system until a power cycle.
+- App image: AXISRAM3-7 (decided 2026-12-05, boot.md). Free for data: AXISRAM1, FLEXRAM, AXISRAM2 above 0x3410E000, TCMs, AHBSRAM.
 - ECC only on TCM and BKPSRAM. AXISRAM1/2 are erased by hardware on reset.
 - An access to a peripheral or RAM with its clock off freezes the system (RCC 14.6.9).
 - Which DMA masters reach which RAM is not stated as a table in the RM; TCM reachability by GPDMA/USB/SDMMC is not stated.
@@ -91,6 +95,5 @@ ES_1 APB prescalers stuck at /1; ES_3 RISAF clock first; ES_6 DBGMCU_IDCODE wron
 
 ## Unresolved
 
-- AXISRAM7 reset state: RAMCFG says usable, RCC says clock off.
 - FMC default SDRAM/NAND windows overlap XSPI2/3.
 - Which RISAF filters GPDMA/HPDMA AHB traffic; what CID an HPDMA channel drives with the CID filter off.
