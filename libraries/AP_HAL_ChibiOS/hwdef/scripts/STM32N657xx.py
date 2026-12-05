@@ -13,39 +13,71 @@ build = {
     "CHIBIOS_PORT_MK": "os/common/ports/ARMv8-M-ML-ALT/compilers/GCC/mk/port.mk",
 }
 
-# Development boot: the image runs from RAM (no internal flash), all addresses are
-# the secure aliases (0x1/0x3 prefixes) as the CPU runs all-secure.
-# TODO(N6): flags (DMA reach per master, MPU non-cacheable regions) and the
-# split below are placeholders until the DMA and MPU design exists.
-# AXISRAM3-7 (0x34200000, 2048 KB) are not here: they hold the image, see RAM_IMAGE.
-_DEV_BOOT_RAM_MAP = [
-    (0x34064000, 624, 0),  # AXISRAM1, first segment: data, bss, heap, stacks
-    (0x34000000, 400, 0),  # FLEXRAM, size for the reset TCM split
-    (0x3410E000, 968, 0),  # AXISRAM2 above boot ROM context and FLASH_RAM (FSBL window free once the app runs)
-    (0x30000000,  64, 2),  # DTCM, tightly coupled, fast
-    (0x38000000,  32, 1),  # AHBSRAM1+2, DMA-capable candidate
-]
+# The image runs from RAM (no internal flash), all addresses are the secure aliases
+# (0x1/0x3 prefixes) as the CPU runs all-secure.
+# AXISRAM3-7 (0x34200000, 2048 KB) are not in the RAM maps: they hold the image, see RAM_IMAGE.
+#
+# TCM split, chosen per board with "TCM_SIZE_KB <itcm> <dtcm>" in hwdef.dat (default: the reset
+# split). FLEXMEM given to TCM is taken from the bottom of FLEXRAM, with a quarter more for ECC.
+# (ITCM KB, DTCM KB): (FLEXRAM base, FLEXRAM KB left), RM0486 10.3.2 Tables 35 and 36.
+TCM_SPLIT_DEFAULT = (64, 128)
+_TCM_SPLITS = {
+    (64, 128): (0x34000000, 400),
+    (128, 128): (0x34014000, 320),
+    (256, 128): (0x3403C000, 160),
+    (64, 256): (0x34028000, 240),
+    (128, 256): (0x3403C000, 160),
+    (256, 256): (0x34064000, 0),
+}
+# SYSCFG_CM55TCMCR CFGITCMSZ/CFGDTCMSZ encoding, also ITCMCR/DTCMCR.SZ (RM0486 16.1.3, PM0273 6.8.5)
+_TCM_SIZE_CODE = {64: 0x7, 128: 0x8, 256: 0x9}
+
+# DTCM bytes kept at its start for the main and process stacks (DATA_RAM)
+_DTCM_STACKS_KB = 16
+
+
+def tcm_split(itcm_kb, dtcm_kb):
+    '''memory layout keys for a TCM split, None if RM0486 does not allow it'''
+    if (itcm_kb, dtcm_kb) not in _TCM_SPLITS:
+        return None
+    (flexram_base, flexram_kb) = _TCM_SPLITS[(itcm_kb, dtcm_kb)]
+    # flags: 1 DMA-capable (non-cacheable, MPU), 2 fast (TCM, no DMA), 4 on the AXI NoC,
+    # reached by GPDMA1 (through AHB2AXI), HPDMA1, SDMMC, OTG and ETH but cacheable
+    # (RM0486 2.1.2 and Figure 1); same meanings as on H7
+    ram_map = [
+        (0x34064000, 624, 4),  # AXISRAM1: data, bss, first heap
+    ]
+    if flexram_kb > 0:
+        ram_map.append((flexram_base, flexram_kb, 4))  # FLEXRAM left over by the TCM split
+    ram_map += [
+        (0x34106000, 1000, 4),  # AXISRAM2 above the boot ROM context (FSBL window free once the app runs)
+        (0x30000000 + _DTCM_STACKS_KB * 1024, dtcm_kb - _DTCM_STACKS_KB, 2),  # DTCM after the stacks
+        (0x38000400, 31, 1),   # AHBSRAM1+2 after the DMA3 link window, non-cacheable
+    ]
+    return {
+        'RAM_MAP': ram_map,
+        # TODO(N6): external flash (XSPI) layout and bootloader (FSBL) RAM map not designed yet
+        'RAM_MAP_EXTERNAL_FLASH': ram_map,
+        'RAM_MAP_BOOTLOADER': ram_map,
+        # ITCM for interrupt handlers and __FASTRAMFUNC__/__RAMFUNC__ code, first 1 KB unused as on H7
+        'INSTRUCTION_RAM': (0x10000400, itcm_kb - 1),
+        # DTCM start for the main and process stacks
+        'DATA_RAM': (0x30000000, _DTCM_STACKS_KB),
+        'CM55TCMCR_SIZE': (_TCM_SIZE_CODE[dtcm_kb] << 4) | _TCM_SIZE_CODE[itcm_kb],
+    }
+
 
 # MCU parameters
 mcu = {
     # location of MCU serial number: BSEC_OTP_DATA5..7 (RM0486 79.1), secure alias
     'UDID_START': 0x56009014,
 
-    # ram map, as list of (address, size-kb, flags)
+    # RAM_MAP, RAM_MAP_EXTERNAL_FLASH, RAM_MAP_BOOTLOADER, INSTRUCTION_RAM and DATA_RAM come
+    # from tcm_split() for the board's TCM split. RAM map entries are (address, size-kb, flags);
     # flags of 1 means DMA-capable, 2 means faster memory for CPU intensive work,
     # 4 means memory can be used for SDMMC DMA, 8 means ETH-safe
-    # TODO(N6): RAM_MAP is the development-boot map; a flash-boot map is not designed yet
-    'RAM_MAP': _DEV_BOOT_RAM_MAP,
-
-    # TODO(N6): external flash (XSPI) layout and bootloader (FSBL) RAM map not designed yet
-    'RAM_MAP_EXTERNAL_FLASH': _DEV_BOOT_RAM_MAP,
-    'RAM_MAP_BOOTLOADER': _DEV_BOOT_RAM_MAP,
-
-    # TODO(N6): these three are reserved for ITCM code and DTCM stacks, the RAM-image
-    # linker script (common_n657_ram.ld) does not place anything in them yet
-    'INSTRUCTION_RAM': (0x10000000, 64),  # ITCM at the reset TCM split
-    'FLASH_RAM': (0x34106000, 32),        # AXISRAM2, process stack and ram functions
-    'DATA_RAM': (0x30010000, 64),         # DTCM, second half
+    # DMA3 link-list window (address, size-kb): AHBSRAM1 start, non-cacheable
+    'DMA3_RAM': (0x38000000, 1),
 
     # CPU clock (PLL1 1200 MHz, IC1 /2), checked against STM32_SYS_CK in system.cpp
     'EXPECTED_CLOCK': 600000000,

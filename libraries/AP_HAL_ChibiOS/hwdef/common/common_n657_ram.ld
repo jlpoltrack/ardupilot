@@ -18,17 +18,19 @@
     this file is included by the board specific ldscript.ld which is
     generated from hwdef.dat
 
-    STM32N657 RAM image: no internal flash, the debugger loads vectors,
-    code, constants and .data initialisers into ramimage, run in place
+    STM32N657 RAM image: no internal flash, the debugger or the bootloader
+    loads vectors, code, constants and initialisers into ramimage, run in
+    place. Sizes of instram (ITCM) and dataram (DTCM) follow the board's
+    TCM split (TCM_SIZE_KB in hwdef.dat).
 */
 
 /* RAM region to be used for Main stack. This stack accommodates the processing
    of all exceptions and interrupts*/
-REGION_ALIAS("MAIN_STACK_RAM", ram0);
+REGION_ALIAS("MAIN_STACK_RAM", dataram);
 
 /* RAM region to be used for the process stack. This is the stack used by
    the main() function.*/
-REGION_ALIAS("PROCESS_STACK_RAM", ram0);
+REGION_ALIAS("PROCESS_STACK_RAM", dataram);
 
 /* RAM region to be used for data segment.*/
 REGION_ALIAS("DATA_RAM", ram0);
@@ -39,12 +41,25 @@ REGION_ALIAS("BSS_RAM", ram0);
 /* RAM region to be used for the default heap.*/
 REGION_ALIAS("HEAP_RAM", ram0);
 
-/* RAM region to be used for DMA3 link structures.*/
-REGION_ALIAS("DMA3_RAM", ram0);
+/* RAM region to be used for DMA3 link structures: AHBSRAM, non-cacheable
+   (MPU, board.c) and reached by GPDMA1 and HPDMA1.*/
+REGION_ALIAS("DMA3_RAM", dma3ram);
 
+/* The ChibiOS crt code looks at all of the __ramx_xxxx__ sections
+   it will copy from __ramx_init_text__ to __ramx_init__ until __ramx_clear__ is hit
+   it will then clear from __ramx_clear__ to __ramx_no_init__
+   the number of areas actually used is determined by CRT0_AREAS_NUMBER
+ */
+
+/* AXISRAM1 */
 __ram0_start__          = ORIGIN(ram0);
 __ram0_size__           = LENGTH(ram0);
 __ram0_end__            = __ram0_start__ + __ram0_size__;
+
+/* ITCM for RAM functions */
+__ram1_start__          = ORIGIN(instram);
+__ram1_size__           = LENGTH(instram);
+__ram1_end__            = __ram1_start__ + __ram1_size__;
 
 ENTRY(Reset_Handler)
 
@@ -76,6 +91,53 @@ SECTIONS
         KEEP(*(SORT(.fini_array.*)))
         __fini_array_end__ = .;
     } > ramimage
+
+    /* ITCM code, copied from the image by __init_ram_areas(): interrupt handlers
+       (PORT_IRQ_ATTRIBUTES), __FASTRAMFUNC__ and __RAMFUNC__, and the hot code list
+       of H7's common_extf.ld. Code that runs before the copy (crt0, __cpu_init,
+       __early_init and the clock setup it calls) must stay out.*/
+    .fastramfunc : ALIGN(4) SUBALIGN(4)
+    {
+        . = ALIGN(4);
+        __ram1_init_text__ = LOADADDR(.fastramfunc);
+        __ram1_init__ = .;
+        /* performance critical sections of ChibiOS */
+        EXCLUDE_FILE (*vectors.o *crt0_v8m-ml.o *crt1.o *board.o *chprintf.o)
+        *libch.a:ch*.*(.text*)
+        *libch.a:nvic.*(.text*)
+        *libch.a:bouncebuffer.*(.text*)
+        *libch.a:stm32_util.*(.text*)
+        *libch.a:stm32_dma3*.*(.text*)
+        *libch.a:memstreams.*(.text*)
+        *libch.a:malloc.*(.text*)
+        *libch.a:hrt.*(.text*)
+        /* not the clock setup, it runs before the copy */
+        EXCLUDE_FILE (*hal_lld.o *hal_safety.o)
+        *libch.a:hal*.*(.text*)
+        /* a selection of performance critical functions driven CPUInfo results */
+        lib/lib*.a:Semaphores.*(.text*)
+        lib/lib*.a:AP_Math.*(.text*)
+        lib/lib*.a:vector3.*(.text*)
+        lib/lib*.a:matrix3.*(.text*)
+        /* only used on debug builds */
+        *libg_nano.a:*memset*(.text*)
+        *libg_nano.a:*memcpy*(.text*)
+        *libm.a:*(.text*)
+        *(.fastramfunc)
+        *(.ramfunc*)
+        . = ALIGN(4);
+    } > instram AT > ramimage
+
+    .ram1 (NOLOAD) : ALIGN(4)
+    {
+        . = ALIGN(4);
+        __ram1_clear__ = .;
+        . = ALIGN(4);
+        __ram1_noinit__ = .;
+        . = ALIGN(4);
+        __ram1_free__ = .;
+        . = ALIGN(4);
+    } > instram
 
     .text : ALIGN(4) SUBALIGN(4)
     {

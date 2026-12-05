@@ -705,11 +705,32 @@ class ChibiOSHWDef(hwdef.HWDef):
             return False
         self.error("define %s must be a boolean value" % name)
 
+    def get_tcm_split(self):
+        '''memory layout keys for the TCM split set by TCM_SIZE_KB, on MCUs whose TCM
+           sizes are chosen at boot (STM32N6). None for all others'''
+        lib = self.get_mcu_lib(self.mcu_type)
+        split = self.get_config('TCM_SIZE_KB', required=False, aslist=True)
+        if not hasattr(lib, 'tcm_split'):
+            if split is not None:
+                self.error("TCM_SIZE_KB is not supported on %s" % self.mcu_type)
+            return None
+        if split is None:
+            split = lib.TCM_SPLIT_DEFAULT
+        elif len(split) != 2:
+            self.error("TCM_SIZE_KB needs ITCM and DTCM sizes")
+        layout = lib.tcm_split(int(split[0]), int(split[1]))
+        if layout is None:
+            self.error("Unsupported TCM split ITCM %s KB, DTCM %s KB" % (split[0], split[1]))
+        return layout
+
     def get_mcu_config(self, name, required=False):
         '''get a value from the mcu dictionary'''
         lib = self.get_mcu_lib(self.mcu_type)
         if not hasattr(lib, 'mcu'):
             self.error("Missing mcu config for %s" % self.mcu_type)
+        tcm_split = self.get_tcm_split()
+        if tcm_split is not None and name in tcm_split:
+            return tcm_split[name]
         if name not in lib.mcu:
             if required:
                 self.error("Missing required mcu config %s for %s" % (name, self.mcu_type))
@@ -1196,8 +1217,18 @@ class ChibiOSHWDef(hwdef.HWDef):
             f.write('#define __FASTRAMFUNC__ __attribute__ ((__section__(".fastramfunc")))\n')
             f.write('#define __RAMFUNC__ __attribute__ ((__section__(".ramfunc")))\n')
             f.write('#define PORT_IRQ_ATTRIBUTES __FASTRAMFUNC__\n')
+        elif ram_image is not None and self.get_mcu_config('INSTRUCTION_RAM') is not None:
+            # RAM image: area 1 is the ITCM code, copied from the image at startup
+            f.write('#define CRT0_AREAS_NUMBER 2\n')
+            f.write('#define __FASTRAMFUNC__ __attribute__ ((__section__(".fastramfunc")))\n')
+            f.write('#define __RAMFUNC__ __attribute__ ((__section__(".ramfunc")))\n')
+            f.write('#define PORT_IRQ_ATTRIBUTES __FASTRAMFUNC__\n')
         else:
             f.write('#define CRT0_AREAS_NUMBER 1\n')
+        tcm_split = self.get_tcm_split()
+        if tcm_split is not None:
+            f.write('// TCM sizes this image is linked for, SYSCFG_CM55TCMCR encoding\n')
+            f.write('#define HAL_CM55TCMCR_SIZE 0x%02xU\n' % tcm_split['CM55TCMCR_SIZE'])
 
         if self.env_vars['INT_FLASH_PRIMARY']:
             # this will put methods with low latency requirements into external flash
@@ -1532,15 +1563,23 @@ class ChibiOSHWDef(hwdef.HWDef):
             # no internal flash: the image is loaded into RAM and runs in place
             self.env_vars['HAS_EXTERNAL_FLASH_SECTIONS'] = 0
             self.env_vars['FLASH_TOTAL'] = ram_image[1] * 1024
+            regions = [
+                'ramimage (rx) : org = 0x%08x, len = %uK' % (ram_image[0], ram_image[1]),
+                'ram0  : org = 0x%08x, len = %u' % (ram0_start, ram0_len),
+            ]
+            # optional regions: ITCM code, DTCM stacks, DMA3 link lists
+            for (name, key) in [('instram', 'INSTRUCTION_RAM'), ('dataram', 'DATA_RAM'), ('dma3ram', 'DMA3_RAM')]:
+                region = self.get_mcu_config(key)
+                if region is not None:
+                    regions.append('%s : org = 0x%08x, len = %uK' % (name, region[0], region[1]))
             f.write('''/* generated ldscript.ld */
 MEMORY
 {
-    ramimage (rx) : org = 0x%08x, len = %uK
-    ram0  : org = 0x%08x, len = %u
+    %s
 }
 
 INCLUDE common.ld
-''' % (ram_image[0], ram_image[1], ram0_start, ram0_len))
+''' % '\n    '.join(regions))
         elif ext_flash_length == 0 or self.is_bootloader_fw():
             self.env_vars['HAS_EXTERNAL_FLASH_SECTIONS'] = 0
             f.write('''/* generated ldscript.ld */

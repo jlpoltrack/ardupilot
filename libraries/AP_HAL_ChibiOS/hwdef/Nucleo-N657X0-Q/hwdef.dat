@@ -12,6 +12,10 @@ OSCILLATOR_HZ 48000000
 FLASH_SIZE_KB 128
 FLASH_RESERVE_START_KB 0
 
+# ITCM and DTCM sizes in KB, the rest of FLEXRAM stays system RAM (reset split 64 128,
+# all FLEXRAM as TCM 256 256); the loader or bootloader applies it, see docs/stm32n6
+TCM_SIZE_KB 64 128
+
 define AP_BOOTLOADER_FLASHING_ENABLED 0
 
 # no parameter storage until the NOR backend exists
