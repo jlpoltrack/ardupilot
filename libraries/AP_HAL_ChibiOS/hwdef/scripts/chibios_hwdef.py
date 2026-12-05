@@ -2920,7 +2920,8 @@ Please run: Tools/scripts/build_bootloaders.py %s
             if type.startswith('ADC'):
                 peripherals.append(type)
             if type.startswith('SDIO') or type.startswith('SDMMC'):
-                if not self.mcu_series.startswith("STM32H7"):
+                # H7 and N6 SDMMC have their own IDMA, no DMA stream
+                if not self.mcu_series.startswith(("STM32H7", "STM32N6")):
                     peripherals.append(type)
             if type.startswith('TIM'):
                 if p.has_extra('RCIN'):
