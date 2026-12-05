@@ -80,13 +80,28 @@ Run `examples/mx25um_test` on the Nucleo (`./waf --targets examples/mx25um_test`
 
 ## Phase 4 (bootloader as FSBL, J4 build)
 
-Build and programming in boot.md (Bootloader as FSBL). The J4 bootloader never starts the app and cannot program it (stubs until J5); these checks prove the ROM takes it and it runs.
+Build and programming in boot.md (Bootloader as FSBL). These checks prove the ROM takes the bootloader and it runs; the J5 boot flow has its own list below. Run them with the J5 `_bl.bin` (now in `Tools/bootloaders/`; the J4 image could not program or start the app).
 
 - [ ] Program `Tools/bootloaders/Nucleo-N657X0-Q_bl.bin` at 0x70000000 with CubeProgrammer and the external loader in dev boot (the boot.md CLI line is untested: fix it here if it needs other options), read it back and compare.
 - [ ] The ROM accepts our header with zero padding (ST writes random bytes at 0xA8-0x23F): flash boot (JP1 1-2, JP2 1-2), power cycle; a debugger attached afterwards (HOTPLUG) finds the PC in the bootloader (0x3418xxxx) and 0x34180000 holds the header. If the ROM falls through to serial boot instead (USB DFU 0483:DF11 appears), compare the image with `STM32_SigningTool_CLI -bin unpatched/AP_Bootloader.bin -nk -of 0x80000000 -t fsbl -hv 2.3` output.
-- [ ] Bootloader runs in flash boot: the green LED (PG0) blinks; USB CN8 enumerates as `Nucleo-N657X0-Q-BL` (VID/PID 1209:5741) and `Tools/scripts/uploader.py --identify` reports board ID 1178, flash size 2097152 on USB and on the VCP (USART1, 115200). Expected from the stubs: chip ID 0, "STM32N6???" description; an upload fails at the first program command.
-- [ ] Bootloader state at `main`: MSP in DTCM (0x30000600 at reset), `.data` at 0x34064000 intact, nothing written to 0x34100000-0x34106000 (compare the ROM context before and after), AXISRAM3-7 untouched (still powered down: `RCC_MEMENR` bits 0-3 and 10 clear).
+- [ ] Bootloader runs in flash boot: the green LED (PG0) blinks; USB CN8 enumerates as `Nucleo-N657X0-Q-BL` (VID/PID 1209:5741) and `Tools/scripts/uploader.py --identify` reports board ID 1178, flash size 2097152 on USB and on the VCP (USART1, 115200). Chip ID and description: J5 list below.
+- [ ] Bootloader state at `main`: MSP in DTCM (0x30000600 at reset), `.data` at 0x34064000 intact, nothing written to 0x34100000-0x34106000 (compare the ROM context before and after).
 - [ ] The same ELF loaded in dev boot at 0x34180400 (`Nucleo-N657X0-Q_bl.elf`) behaves the same, for debugging without reflashing.
+
+## Phase 4 (bootloader boot flow, J5)
+
+Flow and choices in boot.md (Boot flow). Start from the Phase 4 FSBL checks above (bootloader programmed, flash boot). Debug output: `BOOTLOADER_DEBUG` in `support.cpp` sends `uprintf` to a UART.
+
+- [ ] Entry state: `stm32n6_boot_ccipr6` (symbol in `_bl.elf`, AXISRAM1) holds `RCC_CCIPR6` as the ROM left it: record it (ES_29; expected XSPI1SEL non-zero if the ROM clocked XSPI1 from another source). After `__early_init`: `RCC_CCIPR6` XSPI1SEL 0, `XSPIM->CR` 0 (direct mode), XSPI1 clock off (`RCC_AHB5ENR.XSPI1EN` 0).
+- [ ] NOR init: `uploader.py --identify` works and the bootloader reaches its loop without delay (a failed `nor.init()` costs 5 x 20 ms and then every flash call fails). Chip ID: `uploader.py` (or MAVLink `AUTOPILOT_VERSION` from the bootloader) shows DEV_ID 0x486 with REV_ID 0x0200 on rev B ('2', "STM32N6x5/x7"); compare 0x18001004 read by the debugger. If the read faults (no access to the ROM region), `get_mcu_id()` needs another source.
+- [ ] Upload: `Tools/scripts/uploader.py build/Nucleo-N657X0-Q/bin/arducopter.apj` on USB (and once on USART1, 115200) erases, programs and verifies (CRC) without error, then boots the app. Record the erase time (32 blocks; must stay under `uploader.py`'s 20 s) and the program time. Read NOR 0x100000-0x10001F back with CubeProgrammer: the first 32 bytes match the image (the lead words written once at `PROTO_BOOT`).
+- [ ] ECC: after an upload, the NOR's ECC status and failure-address registers (MX25UM datasheet, ECC section; the driver does not read them yet) show no chunk with ECC off and no error. Upload the same image again (no `--force-erase`): the erase and program pass. Then once with `--force-erase`.
+- [ ] Copy and check: a power cycle with the app in NOR boots it (green LED pattern of the app, USB enumerates as the app). Record the time from reset to the jump (2 MB copy, expected about 0.35 s plus overhead). After the copy `RCC_MEMENR` bits 0-3 and 10 set.
+- [ ] Bad image: corrupt one byte of the NOR app (CubeProgrammer, then power cycle): the bootloader stays in the bootloader with LED_BAD_FW and `uploader.py` can reload.
+- [ ] Jump state, halted at the app's `Reset_Handler`: VTOR 0x34200000, MSP = word 0 of the image, CONTROL 0, `MPU_CTRL` 0, `MSPLIM`/`PSPLIM` 0, `CCR` DC and IC clear, no NVIC enables (`NVIC_ISER*` 0), USB OTG1 and XSPI2 in reset state (`XSPI2->CR` EN 0), the flash still in 1-line SPI (`CR2[0x0]` low bits 00).
+- [ ] ES_28 on reboot: from the app, MAVLink reboot (and reboot-to-bootloader) with USB connected: the ROM boots again each time (10 times in a row). Halted at `NVIC_SystemReset` in `Scheduler::reboot`: CCIPR6 OTGPHY1CKREFSEL 0, CCIPR13 USART1SEL/USART2SEL/UART4SEL/UART5SEL 0.
+- [ ] TCM split apply-and-reset: build bootloader and app with `TCM_SIZE_KB 256 256`, power cycle: the bootloader writes 0x99, resets once (`RCC_RSR.SFTRSTF` then set) and the app starts with ITCMCR.SZ/DTCMCR.SZ 0x9. Then a bootloader built for `64 128` without a power cycle: it refuses the app (LED_BAD_FW, "power-cycle the board") and does not reset in a loop; after a power cycle it boots.
+- [ ] Watchdog or hard fault in the app: the bootloader comes back and starts the app again (or stays, per `AP_FASTBOOT`), with no hang reading the app RAM.
 
 ## Phase 3 memory (TCM, caches, MPU)
 

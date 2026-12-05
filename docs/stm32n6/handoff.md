@@ -51,8 +51,8 @@ Every result is from builds; nothing has run on a board yet (the Nucleo was not 
   - J1 done: ChibiOS `XSPIv1` WSPI driver, IC3 50 MHz.
   - J2+J3 done: ArduPilot WSPI/XSPI glue, generator keys `EXT_FLASH_BASE`/`EXT_FLASH_MAX_MB`, `AP_FlashIface_MX25UM`, `examples/mx25um_test`.
   - J4 done: bootloader builds as the FSBL at 0x34180400 with the v2.3 header writer (`Tools/ardupilotwaf/stm32n6_fsbl.py`).
-  - **J5 next** (paused for the owner's go): the boot flow, below.
-  - J6: parameter storage in the NOR, below.
+  - J5 done (builds only): the boot flow, below and boot.md (Boot flow); its board proof is in hardware-checks.md (Phase 4, boot flow) and is the first thing to run on the Nucleo.
+  - **J6 next**: parameter storage in the NOR, below.
 
 ## Owner decisions in force
 
@@ -68,7 +68,7 @@ Every result is from builds; nothing has run on a board yet (the Nucleo was not 
 
 ## J5: bootloader boot flow
 
-Replace the `TODO(N6 J5)` stubs (`Tools/AP_Bootloader/support.cpp`, `bl_protocol.cpp`, `mcu_n6.h`; list in boot.md, Bootloader as FSBL). Order from ROM entry:
+Done 2026-12-05 (builds only): what each step became, the choices where the documents are silent and what is left are in boot.md (Boot flow). The brief as it was:
 
 1. Early init: the ROM leaves its MPU on (execution limited to the loaded image), the I-cache on and TIM2 in use; reprogram or disable the MPU before the jump. TCM split: compare `SYSCFG_CM55TCMCR` with `HAL_CM55TCMCR_SIZE`; if different, write it once, read it back, restore the ES_28 muxes and software-reset; if it didn't take, report that a power cycle is needed (memory-security.md, TCM split). Replace the app's TCM check in `board.c` for the bootloader.
 2. Clocks: ChibiOS N6 init already copes with the ROM's running PLL1. Log `RCC_CCIPR6` at entry on the first board run (ES_29).

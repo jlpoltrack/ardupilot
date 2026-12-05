@@ -80,18 +80,18 @@ Hooks the copter build for `Nucleo-N657X0-Q` uses. Everything is keyed on the MC
   - `chibios_hwdef.py`: `XSPIM` in `af_labels` and `XSPIn` pin types (an `XSPIM_Pn_*` pin must be on `XSPIn`: direct mode); `XSPIDEV` lines as `QSPIDEV`/`OSPIDEV`, refusing mode 3; `STM32_WSPI_USE_XSPIn` from the pins; `HAL_XSPIn_CLK`; no `HAL_XIP_ENABLED` for XSPI. The per-device clock define used the bus and speed left over from the device loop, wrong with two devices on different buses; now each device writes its own (same output for one device). The bus list is deduplicated and sorted, so device bus indexes match it. MCU-file keys `EXT_FLASH_BASE` (default 0x90000000; N6 0x70000000) and `EXT_FLASH_MAX_MB` (default 32; N6 64) replace the hard-coded base and size check. An app hwdef with a WSPI device sets the waf env `WITH_FLASHIFACE`, and `ardupilotwaf.py` then adds `AP_FlashIface` to the vehicle libraries (bootloaders keep their `EXT_FLASH_SIZE_MB` rule).
   - `stm32n6_mcuconf.h`: IC3 / 24, `STM32_XSPI2SEL` IC3, XSPI2 prescaler from `HAL_XSPI2_CLK`, XSPI IRQ priorities 10.
   - Neutral for other boards: the generator output (hwdef.h, ldscript, waf env) of 28 board and 11 bootloader configs, including every QSPI/OSPI board, is byte-identical before and after; CubeOrange and MatekH743 copter text/data/bss identical.
-  - For the bootloader (J5): its EXTF program path writes the first `RESERVE_LEAD_WORDS` as 0xFF and programs them again at the end, and its program chunks need not be 16-byte aligned. On the MX25UM either programs a 16-byte ECC chunk twice and turns its ECC off until erased: buffer whole aligned chunks (or pages) and write the lead chunk once.
+  - For the bootloader (J5): its EXTF program path writes the first `RESERVE_LEAD_WORDS` as 0xFF and programs them again at the end, and its program chunks need not be 16-byte aligned. On the MX25UM either programs a 16-byte ECC chunk twice and turns its ECC off until erased. The N6 bootloader does not use that path: its `flash_func_*` take whole aligned chunks, skip 0xFF chunks and refuse a second program of a chunk (boot.md, Boot flow).
 
 ## Bootloader (`Tools/AP_Bootloader/`)
 
-- `support.cpp` MCU descriptors and silicon revisions by IDCODE (ES_6: N6 IDCODE reads wrong); `mcu_n6.h` added in J4.
+- `support.cpp` MCU descriptors and silicon revisions by IDCODE (ES_6: N6 IDCODE reads wrong, so N6 takes the ROM's revision word, J5); `mcu_n6.h` added in J4.
 - `board_types.txt`: `AP_HW_NUCLEO_N657X0Q 1178` (done in Phase 5; new IDs must be in 1001-7199, `check_branch_conventions.py`).
 - `bl_protocol.cpp:259-262, 285-286, 346`: external-flash start, `BOOT_FROM_EXT_FLASH`, jump.
 - On N6 the ArduPilot bootloader is itself the FSBL (header, loaded to 0x34180400 by the ROM).
 
 ### Phase 4 status: bootloader build (J4, 2026-12-05)
 
-Builds only; boot logic is J5 (list in boot.md, Bootloader as FSBL). Every key is new or read only when the MCU file sets it, so other boards generate the same files (39 configs byte-identical, below).
+Builds only; the boot logic followed in J5 (below). Every key is new or read only when the MCU file sets it, so other boards generate the same files (39 configs byte-identical, below).
 
 - `STM32N657xx.py`: `RAM_IMAGE_BOOTLOADER` (0x34180400, 255 KB), `LINKER_CONFIG_BOOTLOADER` (`common_n657_bl.ld`), `BOOTLOADER_FSBL_HEADER`, and `RAM_MAP_BOOTLOADER` from `tcm_split()` (memory-security.md, Bootloader RAM map).
 - `chibios_hwdef.py`:
@@ -102,7 +102,19 @@ Builds only; boot logic is J5 (list in boot.md, Bootloader as FSBL). Every key i
   - waf env: `BOOTLOADER_FSBL_HEADER` (bootloaders), `RAM_IMAGE_BUILD` (any build linked into a RAM image).
 - `Tools/ardupilotwaf/chibios.py`: task `fsbl_header` (module `stm32n6_fsbl.py`) turns `unpatched/AP_Bootloader.bin` into `bin/AP_Bootloader.bin` with the ROM header; no intel hex for `RAM_IMAGE_BUILD`. `Tools/scripts/build_bootloaders.py`: no `_bl.hex` for an image starting with `STM2`, and refuses to sign one.
 - Nucleo: `hwdef-bl.dat` (USB OTG1, USART1, LEDs PG0/PG8, XSPI2 pins and `mx25um`, `TCM_SIZE_KB 64 128`, `FLASH_SIZE_KB 2048`); the app's `FLASH_SIZE_KB` placeholder 128 became 2048, the app slot (see README Phase 4 for what that switches on).
-- `Tools/AP_Bootloader`: `mcu_n6.h`; `support.cpp` and `bl_protocol.cpp` N6 stubs marked `TODO(N6 J5)`.
+- `Tools/AP_Bootloader`: `mcu_n6.h`; `support.cpp` and `bl_protocol.cpp` N6 stubs marked `TODO(N6 J5)` (replaced in J5, below).
+
+### Phase 4 status: bootloader boot flow (J5, 2026-12-05)
+
+Builds only; the flow and the choices behind it in boot.md (Boot flow). Changes outside N6-only code are guarded by `STM32N6` or `HAL_BOOTLOADER_BUILD`, and the H7 binaries checked stay byte-identical.
+
+- `H/common/board.c`: `stm32n6_tcm_split_ok()` (now global) and, in bootloaders, `stm32n6_tcm_apply()`, `stm32n6_xspi_handover()` and the `stm32n6_boot_ccipr6` capture in `__early_init`, MPU first; apps keep `stm32n6_tcm_check()`.
+- `H/common/stm32_util.{c,h}`: `stm32n6_restore_clock_muxes()` (ES_28) and the macro `stm32_before_software_reset()` (empty except on N6), called in `Scheduler::reboot` in place of a blank line.
+- `Tools/AP_Bootloader/support.cpp`: the NOR app slot behind `flash_func_*`, `stm32n6_load_app()`, `stm32n6_stop_peripherals()`, `get_mcu_id()` from the ROM's revision word; `mcu_n6.h` revisions by cut.
+- `Tools/AP_Bootloader/bl_protocol.cpp`: the generic `jump_to_app()`/`do_jump()` serve N6 with an N6 arm (copy and TCM check first, peripherals stopped, MPU, stack limits, NVIC, CONTROL); `PROTO_CHIP_FULL_ERASE` on for N6.
+- `Tools/AP_Bootloader/AP_Bootloader.cpp`: the app copy after `flash_init()`, the TCM refusal before `try_boot`.
+- `Tools/AP_Bootloader/wscript`: `AP_FlashIface` also for bootloaders with `BOOTLOADER_FSBL_HEADER`.
+- Nucleo `hwdef.dat` and `hwdef-bl.dat`: `AP_CHECK_FIRMWARE_ENABLED 1` (generator output changes only there).
 
 ## How H7 external-flash boards work
 

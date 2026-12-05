@@ -65,7 +65,9 @@ Two clock switches fed by IC dividers; PLL has no P/Q/R; set/clear aliases; one-
 
 ## Errata
 
-ES_1 (PPRE stuck), ES_7 (VENC needs APB5 in BUSENR), ES_20 (no backup-domain reset with SMPS), ES_24, ES_26, ES_28 (CCIPR clock switches, among them USART1SEL and OTGPHY1CKREFSEL, must be at reset values before a software reset), ES_29, ES_30, ES_31 (RTCPRE divides by (v+1)^2), ES_33, ES_35 (PVM not operational on VDDIO2-5, USB33, VDDCORE), LPTIM1_ES_1.
+ES_1 (PPRE stuck), ES_7 (VENC needs APB5 in BUSENR), ES_20 (no backup-domain reset with SMPS), ES_24, ES_26, ES_28 (CCIPR clock switches, among them USART1SEL and OTGPHY1CKREFSEL, must be at reset values before a software reset; done in J5, below), ES_29, ES_30, ES_31 (RTCPRE divides by (v+1)^2), ES_33, ES_35 (PVM not operational on VDDIO2-5, USB33, VDDCORE), LPTIM1_ES_1.
+
+ES_28 restore (Phase 4, J5, builds only): `stm32n6_restore_clock_muxes()` in `stm32_util.c` clears `RCC_CCIPR6` XSPI1SEL and OTGPHY1CKREFSEL, `CCIPR7` PERSEL and RTCSEL, `CCIPR8` SDMMC1SEL and SDMMC2SEL, `CCIPR13` USART1SEL, USART2SEL, UART4SEL and UART5SEL (list from ES0620, boot.md Errata) to 0, their reset value (ST's STM32N657 SVD v1.0: these registers reset to 0x00000000), writing only fields that differ. The reset sources (HCLK, PCLK, HSI, HSE / 2) run at that point (ES_29). In practice it clears the four UART selections (HSI in `stm32n6_mcuconf.h`) and OTGPHY1CKREFSEL while USB runs. Called before the bootloader's TCM reset and in the app's `Scheduler::reboot` (through `stm32_before_software_reset()`). The bootloader also stores `RCC_CCIPR6` as the ROM left it in `stm32n6_boot_ccipr6` (debugger, ES_29) and puts XSPI1SEL back at entry with the XSPI handover (boot.md, Boot flow).
 
 ## Unresolved
 

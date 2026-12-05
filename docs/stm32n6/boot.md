@@ -116,15 +116,15 @@ ArduPilot side done 2026-12-05 (builds only): `WSPIDevice` and `chibios_hwdef.py
 
 ## Bootloader as FSBL (Phase 4, J4)
 
-Done 2026-12-05 (builds only, nothing run): the ArduPilot bootloader builds as the ROM's FSBL. Its boot logic is not there yet (J5, list below): today it talks the bootloader protocol over USB and USART1 but never starts the app.
+Done 2026-12-05 (builds only, nothing run): the ArduPilot bootloader builds as the ROM's FSBL (J4) with its boot flow (J5, [below](#boot-flow-phase-4-j5)): it programs the app into the NOR app slot over USB or USART1, copies it to its RAM image, checks it and starts it.
 
 - Build: `./waf configure --board Nucleo-N657X0-Q --bootloader && ./waf bootloader`, or `Tools/scripts/build_bootloaders.py Nucleo-N657X0-Q`, which copies the results to `Tools/bootloaders/`.
 - Link: code, vectors and initialisers in `ramimage` at 0x34180400, 255 KB (the ROM's window starts at 0x34180000 with the 1 KB header). Over 255 KB is a link error, so the flashed image (header included) stays within the 256 KB FSBL1 slot and FSBL2 at 0x40000 stays possible. Nothing is copied to ITCM: all code runs where the ROM put it. RAM map in memory-security.md (Bootloader RAM map). Linker script `common_n657_bl.ld`, MCU-file keys in ardupilot-hooks.md.
 - App location for the bootloader: `FLASH_LOAD_ADDRESS` 0x34200000 (the app's RAM image), `BOARD_FLASH_SIZE` 2048, `FLASH_BOOTLOADER_LOAD_KB` 0, `APP_START_OFFSET_KB` 0, so `APP_START_ADDRESS` and `AP_CheckFirmware` point at the RAM copy. `EXT_FLASH_SIZE_MB` stays 0: that is H7's XIP path (JEDEC driver, `start_xip_mode`).
 - Header: `Tools/ardupilotwaf/stm32n6_fsbl.py`, run by waf after objcopy for bootloaders of MCUs with `BOOTLOADER_FSBL_HEADER`. v2.3 as in [Header and signing](#header-and-signing-um-41): magic `STM2`, zero signature, checksum = byte sum from 0x240 to the end, version 0x00020300, length = size - 0x240, entry = vector 1 (Thumb bit set), load address 0xFFFFFFFF, extension flags 0x80000000, padding extension `ST\xFF\xFF` length 0x1A0 with zero padding, zeros to 0x400, payload padded with zeros to 32 bytes; refuses an image over 256 KB or a reset vector outside the image. ST fills the padding extension (0xA8-0x23F, outside the checksum) with random bytes, we write zeros (hardware check: the ROM accepts it).
 - Test: `Tools/ardupilotwaf/tests/test_stm32n6_fsbl.py` (pytest, run by CI with `Tools/ardupilotwaf/tests/`): header fields on a synthetic image, and, with `STM32N6_FSBL_REF=<ST .bin>` and its `-trusted.stm32` next to it, byte equality with ST's image except 0xA8-0x23F. Passes against ST's STM32N6570-DK OpenBootloader pair (vendor files, not in the tree).
-- Outputs: `build/<board>/bin/AP_Bootloader.bin` is the header image (what goes at NOR offset 0), `unpatched/AP_Bootloader.bin` the bare image at 0x34180400. `Tools/bootloaders/` gets `Nucleo-N657X0-Q_bl.bin` (header image) and `_bl.elf` (symbols, or a dev-boot load at 0x34180400; git-ignored as `*.elf`); no `_bl.hex`, as the script's hex files sit at 0x08000000 (internal flash). `build_bootloaders.py` refuses `--signing-key` for a header image (signing would change it after the checksum). The app build makes no intel hex for an image run from RAM either. The `_bl.bin` is not committed yet, as it cannot start an app (proposed 2026-12-05, for the owner).
-- Size: 19808 bytes with the header (text 18676, data 96; GCC 15.3).
+- Outputs: `build/<board>/bin/AP_Bootloader.bin` is the header image (what goes at NOR offset 0), `unpatched/AP_Bootloader.bin` the bare image at 0x34180400. `Tools/bootloaders/` gets `Nucleo-N657X0-Q_bl.bin` (header image) and `_bl.elf` (symbols, or a dev-boot load at 0x34180400; git-ignored as `*.elf`); no `_bl.hex`, as the script's hex files sit at 0x08000000 (internal flash). `build_bootloaders.py` refuses `--signing-key` for a header image (signing would change it after the checksum). The app build makes no intel hex for an image run from RAM either. The committed `_bl.bin` is the J5 build (it replaced J4's stub image).
+- Size: 26848 bytes with the header (text 25704, data 108; GCC 15.3; J4 was 19808).
 
 Programming the NOR (untested CLI line, from ST's Nucleo FSBL instructions and `~/.claude/docs/debug-probes.md`):
 
@@ -134,16 +134,38 @@ Programming the NOR (untested CLI line, from ST's Nucleo FSBL instructions and `
 
 Never run ST's FSBL examples or templates unmodified on this board: they burn the one-way `HSLV_VDDIO3` OTP fuse unless built with `NO_OTP_FUSE` (and set `VDDIO3VRSEL` even then).
 
-Left for J5 (stubs marked `TODO(N6 J5)` in `Tools/AP_Bootloader`):
+## Boot flow (Phase 4, J5)
 
-- `jump_to_app()` (`bl_protocol.cpp`): returns at once. To do: power AXISRAM3-7, copy the app from NOR 0x100000 to 0x34200000, check it, stop USB/UART/XSPI, restore the ES_28 clock muxes, MPU, caches, VTOR, jump. It must not read 0x34200000 before the RAM is powered (that hangs the bus).
-- `flash_init()`, `flash_func_*` (`support.cpp`): no sectors, reads 0xFFFFFFFF, writes and erases fail, so an upload stops at the first program command. To do: the NOR app slot through `AP_FlashIface_MX25UM` (64 KB blocks; the 16-byte ECC chunk note in ardupilot-hooks.md) and `AP_FlashIface` in the bootloader's libraries (`Tools/AP_Bootloader/wscript`).
-- `get_mcu_id()` (`support.cpp`): returns 0 without reading DBGMCU, which needs `ck_sys_dbg` (`DBGMCU_CR.DBGCLKEN`, RM0486 78) and reads wrong on rev B (ES_6; the ROM register at 0x18001004 instead). `mcu_n6.h` has DEV_ID 0x486 and revisions A 0x1000, B 0x2000.
-- Early init (`board.c`): the bootloader still runs the app's `stm32n6_tcm_check()`, which passes after a power-on reset with the Nucleo's reset split and spins otherwise; J5 applies the split instead (memory-security.md).
-- `AP_Bootloader.cpp`: the NOR init where H7 boards start `ext_flash` (`EXT_FLASH_SIZE_MB` path), XSPI handover from the ROM (XSPI1 swapped onto port 2).
+Done 2026-12-05 (builds only, nothing run). In order from ROM entry:
+
+1. `__early_init` (`board.c`, bootloader only): the MPU is replaced first (the ROM's limits execution to the loaded image). Then the TCM split is applied (memory-security.md, TCM split): if the core does not run with `HAL_CM55TCMCR_SIZE`, the register is written once and read back, the ES_28 muxes restored and the MCU reset. A write that does not take (written since power-on), or a split still wrong after a software reset (`RCC_RSR.SFTRSTF`, no reset loop), leaves the bootloader running: `main()` and `jump_to_app()` then refuse the app (LED_BAD_FW, "TCM split not applied, power-cycle the board" on the debug console).
+2. `RCC_CCIPR6` as the ROM left it goes to `stm32n6_boot_ccipr6` (`.ram0`, not cleared at startup) for the debugger (ES_29). ChibiOS's clock init copes with the ROM's PLL1.
+3. XSPI handover (`board.c`), before ChibiOS's clock init so the ROM's XSPI1 source still runs: if XSPI1's clock is on, abort a busy transfer (ES_62/64; bounded wait, no timer yet) and clear its CR; reset XSPI1, XSPI2 and XSPIM (direct mode), stop XSPI1's clock, `XSPI1SEL` back to 0 (ES_28). The ChibiOS driver's own handover (`wspi_lld_init`) stays as a second line.
+4. `flash_init()` (`support.cpp`): `AP_FlashIface_MX25UM::init()` (`wspiStart` on XSPI2 at first use, RSTEN/RST 66h/99h, ID C2 80 3A), up to 5 tries 20 ms apart.
+5. App RAM and copy (`stm32n6_load_app()`): AXISRAM3-6 out of shutdown (RAMCFG `SRAMSD` cleared and read back; ChibiOS's clock init already does this for 3-6, `STM32_AXISRAMx_ENABLED`), clocks on for AXISRAM3-6 and AXISRAM7 (`RCC_MEMENSR` bits 0-3 and 10, read back in `MEMENR`), then 2 MB from NOR 0x100000 to 0x34200000 and a D-cache clean (the XSPI driver copies with the CPU, no DMA). Done at start before the checks and again in `jump_to_app()` after anything was written or erased (a flag says whether the copy matches the slot).
+6. `check_good_firmware()` on the RAM copy: `AP_CHECK_FIRMWARE_ENABLED` 1 in the Nucleo's `hwdef-bl.dat` and in its `hwdef.dat` (the app then carries the descriptor that waf fills in: board ID, CRCs, size). Checked offline: the J5 Nucleo copter's descriptor passes a script copy of the bootloader's CRC check.
+7. Jump (`bl_protocol.cpp`): USB disconnected and stopped (`usbStop` also resets OTGPHY1CKREFSEL), UARTs stopped, `wspiStop` on XSPI2 (waits BUSY = 0; the flash is only ever in 1-line SPI), APB1/APB2 clocks off as on H7; D-cache cleaned and disabled, I-cache disabled, MPU off, `MSPLIM`/`PSPLIM` 0, all NVIC enables and pendings cleared, `VTOR` = 0x34200000, MSP = vector 0, CONTROL = 0, branch to vector 1.
+8. Flash access (`support.cpp`): the app slot is 32 sectors of 64 KB (the flash's BE4B block) from NOR 0x100000. Reads go through a 4 KB buffer (a failed read gives 0, so it never looks erased). Writes take whole aligned 16-byte ECC chunks only (the protocol's 32-byte `flash_write_buffer` blocks); chunks of 0xFF are skipped, so the deferred lead words (0xFF first, real data at `PROTO_BOOT`) are programmed once. A bitmap of programmed chunks refuses a second program of a chunk before its erase (it would turn the chunk's ECC off, datasheet 12-1); it starts all-set ("unknown") and clears per sector on erase or when the sector reads erased. Chunks collect per 256-byte page and are programmed in runs. Erase skips a sector that reads erased unless `--force-erase` (`PROTO_CHIP_FULL_ERASE`, now on for N6 too); otherwise BE4B with the driver's 220 ms delay and 4 s timeout, then `E_FAIL`.
+9. ES_28 (`stm32n6_restore_clock_muxes()`, `stm32_util.c`): before the TCM reset, and in the app's `Scheduler::reboot` (USB may still run there) through `stm32_before_software_reset()`, a macro in `stm32_util.h` that is empty on other MCUs (it takes the place of a blank line, so `__LINE__` values and the H7 binaries stay the same). Fields listed in clocks-power.md (Errata).
+10. Chip ID (`get_mcu_id()`): DEV_ID 0x486 with the boot ROM's revision word (0x18001004 secure, `REVID_BASE`, as ST's `HAL_GetREVID`) instead of `DBGMCU_IDCODE` (debug clock needed, wrong on rev B, ES_6). `mcu_n6.h` names cut 1.0/1.1 as revision '1' and 2.0 as '2' (`HAL_GetREVID` values 0x100, 0x101, 0x200).
+
+Choices where the documents are silent:
+
+- ES_28 target values: every listed field to 0, its reset value in ST's SVD (STM32N657 v1.0: `RCC_CCIPR6/7/8/13/14` reset 0x00000000), and only fields that differ are written (their reset sources HCLK, PCLK, HSI and HSE / 2 run, ES_29).
+- XSPI handover in `__early_init` rather than at `wspiStart`: `XSPI1SEL` goes back to reset while the ROM's source still runs.
+- No ES_28 restore on the jump: the app starts without a reset, and `usbStop` already resets OTGPHY1CKREFSEL.
+- Copy of the whole 2 MB slot (simple, about 0.35 s) rather than `image_size`.
+- Mapping cut 1.x to '1' and 2.0 to '2' in the revision letter; ST names the parts rev A and rev B elsewhere, with no table from REVID to letter.
+
+Left:
+
+- Board proof (hardware-checks.md, Phase 4 boot flow).
+- `can.cpp` and `network.cpp` reset without the ES_28 restore: neither is built for the Nucleo (no CAN or network in its bootloader).
+- Erase time: a full upload erases 32 blocks, about 7 s at the 220 ms typical; at the 2 s worst case per block (64 s) it would pass `uploader.py`'s 20 s erase timeout. Measure on the board; if it is close, erase only the blocks the image needs.
+- Bootloader self-update, octal copy, copying only `image_size` (handoff.md, Later).
 
 ## Unresolved
 
 - Download buffer 0x34108000 (UM Table 19) vs 0x34180000 (figures, linker scripts). Phase 1 links the dev-boot image at 0x34180400 (UM3234 3.9.2 fig. 8 and ST's linker scripts agree), so the same address serves a later FSBL.
 - OTP word that disables serial-boot interfaces: UM says CONFIG_11, RM says CONFIG_2.
-- Decided 2026-12-05: the ROM uses XSPI1 swapped to port 2; we use XSPI2 on port 2, as Cube does (XSPI driver above). Left: whether the bootloader must hand XSPI1 and XSPI1SEL back to their reset state before a software reset (ES_28), part of the Phase 4 ES_28 restore.
+- Decided 2026-12-05: the ROM uses XSPI1 swapped to port 2; we use XSPI2 on port 2, as Cube does (XSPI driver above). The bootloader resets XSPI1 and puts XSPI1SEL back at entry, and the ES_28 restore clears XSPI1SEL again before every software reset (J5, Boot flow).
