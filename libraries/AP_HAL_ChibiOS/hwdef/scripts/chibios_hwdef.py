@@ -833,6 +833,13 @@ class ChibiOSHWDef(hwdef.HWDef):
             return self.get_mcu_config('ALT_RAM_MAP', True)
         return self.get_mcu_config('RAM_MAP', True)
 
+    def get_ram_image(self):
+        '''get (address, size-kb) of the RAM the firmware image is loaded into and runs
+           from, on MCUs with no internal flash. None for all others and for bootloaders'''
+        if self.is_bootloader_fw():
+            return None
+        return self.get_mcu_config('RAM_IMAGE', False)
+
     def get_flash_pages_sizes(self):
         mcu_series = self.mcu_series
         mcu_type = self.mcu_type
@@ -1169,7 +1176,11 @@ class ChibiOSHWDef(hwdef.HWDef):
         flash_reserve_start = self.get_config(
             'FLASH_RESERVE_START_KB', default=16, type=int)
         f.write('\n// location of loaded firmware\n')
-        f.write('#define FLASH_LOAD_ADDRESS 0x%08x\n' % (0x08000000 + flash_reserve_start*1024))
+        ram_image = self.get_ram_image()
+        if ram_image is not None:
+            f.write('#define FLASH_LOAD_ADDRESS 0x%08x\n' % ram_image[0])
+        else:
+            f.write('#define FLASH_LOAD_ADDRESS 0x%08x\n' % (0x08000000 + flash_reserve_start*1024))
         # can be no persistent parameters if no space allocated for them
         if not self.is_bootloader_fw() and flash_reserve_start == 0:
             f.write('#define HAL_ENABLE_SAVE_PERSISTENT_PARAMS 0\n')
@@ -1279,6 +1290,10 @@ class ChibiOSHWDef(hwdef.HWDef):
             cortex = self.get_mcu_config('CORTEX')
             self.env_vars['CPU_FLAGS'] = self.get_mcu_config('CPU_FLAGS').split()
             build_info['MCU'] = cortex
+            # the ChibiOS makefiles need the CPU extensions too (e.g. cortex-m55+nomve)
+            for flag in self.env_vars['CPU_FLAGS']:
+                if flag.startswith('-mcpu=%s+' % cortex):
+                    build_info['MCU'] = flag[len('-mcpu='):]
             self.progress("MCU Flags: %s %s" % (cortex, self.env_vars['CPU_FLAGS']))
         elif self.mcu_series.startswith("STM32F1"):
             cortex = "cortex-m3"
@@ -1408,7 +1423,11 @@ class ChibiOSHWDef(hwdef.HWDef):
             f.write('#define HAL_ROMFS_UNCOMPRESSED\n')
 
         if not self.is_bootloader_fw():
-            f.write('''#define STM32_DMA_REQUIRED TRUE\n\n''')
+            if self.mcu_series.startswith("STM32N6"):
+                # GPDMA/HPDMA, driven by the ChibiOS DMA3 driver
+                f.write('''#define STM32_DMA3_REQUIRED TRUE\n\n''')
+            else:
+                f.write('''#define STM32_DMA_REQUIRED TRUE\n\n''')
 
         if self.is_bootloader_fw():
             # do not enable flash protection in bootloader, even if hwdef
@@ -1508,7 +1527,21 @@ class ChibiOSHWDef(hwdef.HWDef):
         if ram_reserve_start > 0 and ram0_start_address == ram0_start:
             ram0_start += ram_reserve_start
             ram0_len -= ram_reserve_start
-        if ext_flash_length == 0 or self.is_bootloader_fw():
+        ram_image = self.get_ram_image()
+        if ram_image is not None:
+            # no internal flash: the image is loaded into RAM and runs in place
+            self.env_vars['HAS_EXTERNAL_FLASH_SECTIONS'] = 0
+            self.env_vars['FLASH_TOTAL'] = ram_image[1] * 1024
+            f.write('''/* generated ldscript.ld */
+MEMORY
+{
+    ramimage (rx) : org = 0x%08x, len = %uK
+    ram0  : org = 0x%08x, len = %u
+}
+
+INCLUDE common.ld
+''' % (ram_image[0], ram_image[1], ram0_start, ram0_len))
+        elif ext_flash_length == 0 or self.is_bootloader_fw():
             self.env_vars['HAS_EXTERNAL_FLASH_SECTIONS'] = 0
             f.write('''/* generated ldscript.ld */
 MEMORY

@@ -113,7 +113,11 @@ include $(CHIBIOS)/$(CHIBIOS_PLATFORM_MK)
 include $(CHIBIOS)/os/hal/osal/rt-nil/osal.mk
 # RTOS files (optional).
 include $(CHIBIOS)/os/rt/rt.mk
-include $(CHIBIOS)/os/common/ports/ARMv7-M/compilers/GCC/mk/port.mk
+# the MCU description can select another kernel port (ARMv8-M for Cortex-M55)
+ifeq ($(CHIBIOS_PORT_MK),)
+  CHIBIOS_PORT_MK = os/common/ports/ARMv7-M/compilers/GCC/mk/port.mk
+endif
+include $(CHIBIOS)/$(CHIBIOS_PORT_MK)
 # Other files (optional).
 #include $(CHIBIOS)/test/rt/test.mk
 include $(CHIBIOS)/os/hal/lib/streams/streams.mk

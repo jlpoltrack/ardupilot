@@ -10,13 +10,14 @@ AltFunction_map and the ADC maps come from ST STM32_open_pin_data (CubeMX 6.19.0
 build = {
     "CHIBIOS_STARTUP_MK": "os/common/startup/ARMCMx/compilers/GCC/mk/startup_stm32n6xx.mk",
     "CHIBIOS_PLATFORM_MK": "os/hal/ports/STM32/STM32N6xx/platform.mk",
+    "CHIBIOS_PORT_MK": "os/common/ports/ARMv8-M-ML-ALT/compilers/GCC/mk/port.mk",
 }
 
 # Development boot: the image runs from RAM (no internal flash), all addresses are
 # the secure aliases (0x1/0x3 prefixes) as the CPU runs all-secure.
 # TODO(N6): flags (DMA reach per master, MPU non-cacheable regions) and the
 # split below are placeholders until the DMA and MPU design exists.
-# AXISRAM3-6 (0x34200000, 1792 KB) are off at reset: add once the HAL powers them up.
+# AXISRAM3-6 (0x34200000, 1792 KB) are not here: they hold the image, see RAM_IMAGE.
 _DEV_BOOT_RAM_MAP = [
     (0x34064000, 624, 0),  # AXISRAM1, first segment: data, bss, heap, stacks
     (0x34000000, 400, 0),  # FLEXRAM, size for the reset TCM split
@@ -40,12 +41,13 @@ mcu = {
     'RAM_MAP_EXTERNAL_FLASH': _DEV_BOOT_RAM_MAP,
     'RAM_MAP_BOOTLOADER': _DEV_BOOT_RAM_MAP,
 
+    # TODO(N6): these three are reserved for ITCM code and DTCM stacks, the RAM-image
+    # linker script (common_n657_ram.ld) does not place anything in them yet
     'INSTRUCTION_RAM': (0x10000000, 64),  # ITCM at the reset TCM split
     'FLASH_RAM': (0x34106000, 32),        # AXISRAM2, process stack and ram functions
     'DATA_RAM': (0x30010000, 64),         # DTCM, second half
 
-    # CPU clock, from the ChibiOS N6 board (PLL1 1200 MHz, IC1 /2)
-    # TODO(N6): ChibiOS N6 hal_lld.h has no STM32_SYS_CK, system.cpp then compares HCLK (200 MHz)
+    # CPU clock (PLL1 1200 MHz, IC1 /2), checked against STM32_SYS_CK in system.cpp
     'EXPECTED_CLOCK': 600000000,
 
     'EXPECTED_CLOCKS': [
@@ -59,9 +61,21 @@ mcu = {
     'DEFINES': {
         'HAL_HAVE_HARDWARE_DOUBLE': '1',
         'STM32N6': '1',
+        # no internal flash
+        'HAL_NO_FLASH_SUPPORT': '1',
+        # TODO(N6): RTC backup registers are in TAMP (clock and write access not ported)
+        'AP_FASTBOOT_ENABLED': '0',
+        # ARMv8-M-ML-ALT port options (docs/stm32n6/core-m55.md): lazy FPU stacking, no static
+        # MPU setup, stack overflow through CH_CFG_STACK_OVERFLOW_HOOK instead of PSPLIM
+        'PORT_USE_FPU_FAST_SWITCHING': '1',
+        'PORT_MPU_INITIALIZE': 'FALSE',
+        'PORT_ENABLE_THREAD_PSPLIM': 'FALSE',
     },
 
-    # TODO(N6): linker template for the RAM image does not exist yet
+    # RAM image (address, size-kb): from the FSBL window in AXISRAM2 (0x34180400, where
+    # the image loads in development boot) to the end of AXISRAM6.
+    # TODO(N6): past 511 KB the image is in AXISRAM3-6, the debugger must power them before the load
+    'RAM_IMAGE': (0x34180400, 2303),
     'LINKER_CONFIG': 'common_n657_ram.ld',
 }
 

@@ -30,7 +30,12 @@ endif
 
 # FPU options default (Cortex-M4 and Cortex-M7 single precision).
 ifeq ($(USE_FPU_OPT),)
+ifneq ($(findstring cortex-m55,$(MCU)),)
+  # Armv8.1-M: the FPU comes with the CPU type, no -mfpu
+  USE_FPU_OPT = -mfloat-abi=$(USE_FPU) -fsingle-precision-constant
+else
   USE_FPU_OPT = -mfloat-abi=$(USE_FPU) -mfpu=fpv4-sp-d16 -fsingle-precision-constant
+endif
 endif
 
 # FPU-related options
