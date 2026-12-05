@@ -46,8 +46,9 @@ XSPI2 0x70000000 (Nucleo NOR), XSPI3 0x80000000, XSPI1 0x90000000, 256 MB each, 
 Untouched, every non-CPU master is blocked from RAM: reads return zero, writes vanish, no fault. Minimal all-secure setup:
 
 - SDMMC1/2, OTG1/2, ETH1: set the peripheral bit in RIFSC_RISC_SECCFGRx and PRIVCFGRx; set RIMC_ATTRx MSEC=1, MPRIV=1, MCID=1 (indexes SDMMC1=2, SDMMC2=3, OTG1=4, OTG2=5, ETH1=6).
-- GPDMA1: each channel secure and privileged, SSEC/DSEC set (ST's UART DMA example does this, no RISAF change).
-- HPDMA1: same, plus CxCIDCFGR.SCID=1 (inferred, unverified).
+- GPDMA1: each channel secure and privileged, SSEC/DSEC set (ST's UART DMA example does this, no RISAF change). GPDMA has no CID register: AHB carries no CID and counts as CID 1 (RM 3.5.4).
+- HPDMA1: same, plus CxCIDCFGR.SCID=1 (supported by RM 3.5.4, 18.8.7).
+- There is no RIMC entry for GPDMA/HPDMA: RIMC_ATTRx covers only 13 masters (RM 6.3.4 table 22). The DMA units are RIF-aware and their master attributes are the per-channel settings above. All of this is implemented in DMA3v1 (`STM32_DMA3_SECURE_MODE`), see peripherals.md.
 - Enable a RISAF's clock before writing it (ES_3: debug link drops otherwise).
 
 ## Caches (RM 12; PM0273)

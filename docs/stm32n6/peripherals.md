@@ -25,13 +25,10 @@
 - No DMAMUX. Each channel picks its request in CxTR2.REQSEL (0-144); GPDMA1 and HPDMA1 share the numbering (RM Tables 98, 86). Any request on any of the 32 channels. Channels 12-15 add 2D addressing.
 - Own IRQ per channel: HPDMA1 IRQ 68-83, GPDMA1 84-99.
 - No requests for TIM9-14 or SDMMC.
-- `LLD/DMA3v1` is the driver to extend (H5; SPIv4, I2Cv4, ADCv6/7 use it). `LLD/GPDMAv1` is an unused older copy.
-  - Channel count capped at 8 per unit (`stm32_dma3.h:294-300`); tables and ISRs hard-coded 0-7.
-  - Second unit is GPDMA2 in the driver; HPDMA1 on N6.
-  - Bug: allocation loop `i <= STM32_DMA3_NUM_CHANNELS` (`stm32_dma3.c:468`) shifts by 32 with 32 channels.
-  - TRIGSEL mask 0x3F, N6 needs 7 bits (`stm32_dma3.h:144`).
-  - HPDMA extras: CxCIDCFGR, CxSEMCR, AXI/AHB port per transfer.
-  - Never writes SECCFGR/PRIVCFGR or SSEC/DSEC: required when running secure.
+- Done 2026-12-05 (ChibiOS `stm32n6`, merge `ce078654d`; compiles for N6, H5/U3 builds unchanged, nothing run): `LLD/DMA3v1` extended to 16 + 16 channels, the second unit maps to HPDMA1, TRIGSEL width from the device header, allocation-loop off-by-one fixed. New `STM32_DMA3_SECURE_MODE`: at allocation each channel gets SECCFGR/PRIVCFGR set (HPDMA also CCIDCFGR SCID=1, CFEN=1), every transfer ORs in SSEC/DSEC; `dma3RIFInit()` makes both units' RCC controls secure/privileged in RIFSC. N6 data in `STM32N6xx/stm32_dma_registry.h` (IRQs, request list 0-144, masks).
+  - HPDMA1 is opt-in: its channels are only in the FIFO3 and FIFO5_2D masks, so plain requests stay on GPDMA1.
+  - Open (`TODO(N6)`): whether CFEN is needed; whether `dma3RIFInit` matters when all-secure; HPDMA port 0 = AXI for memory is a guess; HPDMA AXI burst limit (BL at most 15, RM 18.3.2) not enforced; linked-list items that rewrite CTR1 must add the secure bits themselves.
+  - Found, not fixed: the U3 registry declares 8 GPDMA channels but its masks and ISR header describe 12.
   - New N6 request list from RM Table 98.
 - Behaviour vs H7: no circular bit (linked-list item in a 64 KB non-cached window); stop = suspend, wait SUSPF, reset (FIFO discarded); count in bytes, max 65535; error flags DTEF/ULEF/USEF/TOF.
 - ArduPilot code calling `dmaStream*` directly: `UARTDriver.cpp`, `RCOutput.cpp`, `RCOutput_bdshot.cpp`, `SoftSigReader.cpp`, `CrashDump_SD.cpp`. Proposed: a thin compatibility header in `hwdef/common` mapping these calls onto DMA3, then hand-review the UART idle and bdshot paths.
