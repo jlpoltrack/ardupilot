@@ -7,8 +7,8 @@
 | GPIO (15) | GPIOv2 (H5, H7) | identical 0x00-0x28 | Extra SECCFGR/PRIVCFGR/DELAYR/ADVCFGR. Ports A-H, N-Q: `hal_pal_lld.h` defines A-K. |
 | EXTI (25) | EXTIv1, H5 settings | identical to H5 | Family guard `stm32_exti.h:48`. Bug: `hal_pal_lld.c:168` derives port index 13-16 for N-Q; EXTICR wants 0x08-0x0B. |
 | USART/LPUART (65, 66) | USARTv3 (H5, H7) | identical to H5 | `AP/UARTDriver.cpp:423-961` does its own DMA with `dmaStream*`: move to GPDMA. |
-| SPI (67) | SPIv4 (H5) | identical to H5 | SPIv4 implements only the SPI v2 API; `AP/SPIDevice.cpp:485-500` uses v1 config. Adapt, or add DMA3 to SPIv3. |
-| I2C (63) | I2Cv4 (H5) | identical | `AP/I2CDevice.cpp:210-243` timing table needs N6. I3C not needed. |
+| SPI (67) | SPIv4 (H5) | identical to H5 | Done: SPIv4 with a v2 API path in `AP/SPIDevice.cpp`, see [SPI and I2C](#spi-and-i2c). SPI4/5: frames up to 16 bits, 133 MHz kernel clock limit. |
+| I2C (63) | I2Cv4 (H5) | identical | Done: N6 TIMINGR in `AP/I2CDevice.cpp`, see [SPI and I2C](#spi-and-i2c). I3C not needed. |
 | TIM1-18 (53-57) | TIMv1 | minor | New layout (CCR5 0x48, DCR 0x3DC, DMAR 0x3E0), now selected for G4 and N6 at `stm32_tim.h:518` (Phase 1). DCR.DBSS must name the burst trigger. TIM18 does exist (IRQ and enable bits in the device header), not yet in the registry. TIM3 is 16-bit (RM Table 502); system tick uses TIM2. TIM9-14 have no DMA: PWM only. |
 | GPDMA1 (19), HPDMA1 (18) | DMA3v1 (H5) | GPDMA minor, HPDMA adds registers | See below. |
 | USB OTG HS (73), USBPHYC (74) | OTGv1 | core identical, PHY glue new | No PHYSEL, different GCCFG, VBUS valid via GOTGCTL overrides (ES_4: VBUS sense unusable), USBPHYC_CR.FSEL. Two instances. |
@@ -45,6 +45,27 @@
   - N6 registry: TIM9-18 described (all 16-bit; TIM9/12/15 2 channels, 10/11/13/14/16/17 one, TIM18 basic, no driver uses it), IRQs, RCC, DBGMCU, `STM32_TIM_MAX_CHANNELS 6`. N6 mcuconf needs `STM32_IRQ_TIM9..17_PRIORITY`. `parse_timer` not extended to TIM18 (no channels).
   - DMA3 driver: FIFOL mask 8 bits; `dma3ChannelSuspend` writes EN as 0; new `dma3ChannelSuspendNotify` and `dma3ChannelGetPendingSize`, now used by ArduPilot's compat layer. `GPDMAv1` (U5) not changed.
   - Found: RM Table 98 lists TIM18_CC1/TIM18_COM requests a basic timer can't raise (likely a table error); the CMSIS header calls TIM3 32-bit, RM Table 502 16-bit (registry keeps 16); ChibiOS `stm32_tim_t` uses the old layout for H5 although DCR is at 0x3DC there.
+
+## SPI and I2C
+
+Done 2026-12-05 (ChibiOS `e6c2c9810`; ArduPilot `modules:`, `AP_HAL_ChibiOS:` and `hwdef:` commits after `fd3d6e4e57`; builds and links only, nothing run).
+
+- **SPI driver: SPIv4 with the SPI v2 API** (decision to confirm, owner). SPIv4 is ChibiOS's maintained driver for this SPI block on DMA3 (H5, U3) and needs no change to SPIv3, which every H7 board uses. Extending SPIv3 to DMA3 would mean either a second DMA path inside an H7-critical driver or a ChibiOS driver depending on ArduPilot's `stm32_dma3_compat.h`. The cost is a v2 path in `AP/SPIDevice.cpp`, keyed on `HAL_LLD_SELECT_SPI_V2`, which no other ArduPilot platform defines:
+  - Mode and divisor in CFG2/CFG1 as on H7; `data_cb`/`error_cb` instead of `end_cb`; no `dummytx`/`dummyrx`: SPIv4 keeps its own fill and sink words (`__dma3_spiN`, linked into `.dma3`, so non-cacheable AHBSRAM at 0x38000000 in ArduPilot).
+  - Waits with `spiSynchronizeS()`. A v2 error wakes the waiter and leaves the driver active, so any result other than `MSG_OK` aborts (`spiAbort` = `spiStopTransfer`). v1 boards keep the timeout-only check.
+- **Kernel clocks: hsi_div_ck, 64 MHz, for SPI1-6 and I2C1-4** (RCC_CCIPR9 SPIxSEL = 5, RCC_CCIPR4 I2CxSEL = 5; RM0486 14.10.53, 14.10.58). PCLK (200 MHz) is above the SPI4/5 limit of 133 MHz (RCC kernel clock table; 200 MHz for SPI1/2/3/6, 100 MHz for I2C). HSI is already on for the UARTs (HSIDIV /1), and gives exact SPI rates 32, 16, 8, 4, 2, 1, 0.5, 0.25 MHz: ArduPilot's 1/2/4/8/16 MHz requests are met exactly, 20 and 24 MHz requests run at 16 MHz. 64 MHz also meets the 10 MHz Fast-mode minimum of ES0620 I2C ES_7. Build-time checks: ChibiOS against the RCC limits, ArduPilot that the I2C clock is 64 MHz (the TIMINGR values assume it).
+- **I2C TIMINGR at 64 MHz** (RM0486 63.4 "I2C timings" and controller initialization; worst-case tr/tf from Table 607, tAF 50-230 ns from DS14791 Table 116, DNF 0, analog filter on):
+
+  | Speed | TIMINGR | PRESC | tPRESC | SCLDEL (min) | SDADEL (range) | SCLH / SCLL | tHIGH / tLOW (min) | fSCL |
+  |---|---|---|---|---|---|---|---|---|
+  | 100 kHz | 0xF0421115 | 15 | 250 ns | 4 (4.0) | 2 (0.81-8.63) | 17 / 21 | 4.5 / 5.5 µs (4.0 / 4.7) | 98.4 kHz |
+  | 400 kHz | 0x7032060B | 7 | 125 ns | 3 (2.2) | 2 (1.62-2.46) | 6 / 11 | 0.875 / 1.5 µs (0.6 / 1.3) | 394 kHz |
+
+  SDADEL range: {tf + tHD;DAT(min) - tAF(min) - 3·tI2CCLK} / tPRESC to {tVD;DAT(max) - tr - tAF(max) - 4·tI2CCLK} / tPRESC. SCLDEL ≥ (tr + tSU;DAT) / tPRESC - 1. fSCL is the upper bound, with the shortest sync delay 2·(tAF(min) + 2·tI2CCLK) = 162.5 ns. Slow rise times lengthen the sync delay and lower it: about 91 kHz and 320 kHz with the RM example's sync figures.
+- DMA (Nucleo hwdef, generated): all on GPDMA1, none shared. USART1 RX ch 0, SPI5 TX ch 1, USART1 TX ch 2, I2C1 ch 3 (I2Cv4 uses one channel for both directions), SPI5 RX ch 9. SPIv4 and I2Cv4 take `STM32_*_DMA3_CHANNEL` masks from `dma_resolver.py`. ArduPilot's shared-DMA lock uses the stream ids (`STM32_I2C_I2C1_DMA_STREAM`, `STM32_SPI_SPI5_DMA_STREAMS`). I2Cv4 has one DMA switch: `stm32n6_mcuconf.h` turns I2C DMA off if a used bus got no channel.
+- RIF: the CPU reaches SPI and I2C through the secure aliases (`CPU_IN_SECURE_STATE`), and the channels run in `STM32_DMA3_SECURE_MODE` (SSEC/DSEC on every transfer). RIFSC is left at reset (secure and non-secure access granted, RM0486 6), so a secure master is allowed. Proven only on the board.
+- ChibiOS N6 platform: registry (SPI4/5 "not full feature", frames up to 16 bits, RM0486 Table 657), IRQs 100-107 and 153-158 through the shared `LLD/I2C` and `LLD/SPI` handlers (SPIv4's own ISR suppressed, as for TIM and USART), RCC macros, the CCIPR4/CCIPR9 writes, `HAL_LLD_SELECT_SPI_V2`. DMA request numbers were already right (RM0486 Table 98).
+- Found, not fixed: SPIv4 enables the SPI6 vector with `STM32_IRQ_SPI5_PRIORITY` (`hal_spi_v2_lld.c:444`); N6 suppresses that path. ES0620 I2C ES_8 (spurious BERR in controller mode, clear the flag and continue) is not handled by I2Cv4: `i2c_lld_serve_errors()` stops the DMA and fails the transfer with `I2C_BUS_ERROR`, and `I2CDevice` retries (2 by default). A fix would ignore BERR in controller mode on N6; left until the board shows it.
 
 ## Order of work (smallest first)
 

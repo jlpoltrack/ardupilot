@@ -30,6 +30,18 @@ Everything here is unverified until run on a Nucleo-N657X0-Q. Add a line when a 
 - [ ] Which RAMs each DMA reaches (no table in the RM; reading of RM 2.1.2 Figure 1 in memory-security.md).
 - [ ] Non-cacheable MPU region behaves with D-cache on.
 
+SPI and I2C (2026-12-05, peripherals.md "SPI and I2C"):
+
+- [ ] Kernel clocks: RCC_CCIPR4 reads I2C1-4SEL = 5 and RCC_CCIPR9 SPI1-6SEL = 5 after startup, and hsi_div_ck is 64 MHz (HSIDIV /1).
+- [ ] SPI loopback on SPI5 (wire D11 MOSI to D12 MISO): full-duplex, send-only and receive-only transfers return the right bytes with D-cache on, in both modes 0 and 3. A receive-only transfer clocks out 0xFF (SPIv4 fill word in `.dma3`, AHBSRAM).
+- [ ] SCK rate on a scope or with `HAL_SPI_CHECK_CLOCK_FREQ`: 2 MHz and 16 MHz requests give exactly 2 and 16 MHz (64 MHz / 2^n).
+- [ ] ICM-42688 breakout on SPI5 (CS D10) is found at boot and gives sane samples; the RX and TX channels (GPDMA1 ch 9 and 1) run with RIF and the secure DMA mode.
+- [ ] An SPI error or timeout recovers: the next transfer works after the v2 abort path (pull MISO, or stall with a debugger).
+- [ ] I2C1 after the bridge change (SB2/SB4 on, SB3/SB5 off): the BMP280 breakout at 0x76 is found at boot and reads with DMA (GPDMA1 ch 3) and D-cache on.
+- [ ] SCL on a scope at 100 and 400 kHz with TIMINGR 0xF0421115 and 0x7032060B: frequency (expected 91-98 kHz and 320-394 kHz depending on rise time), tLOW/tHIGH at least 4.7/4.0 µs and 1.3/0.6 µs, data hold and setup.
+- [ ] ES0620 I2C ES_8: count spurious BERR in controller mode (`I2C_BUS_ERROR` failures, retries) over a long run.
+- [ ] Secure CPU and secure DMA reach SPI5 and I2C1 with RIFSC at reset (no silent drop).
+
 ## Phase 3 onwards
 
 - [ ] `Tools/scripts/stm32n6_devboot_load.sh` works in dev boot: CubeProgrammer HOTPLUG connect and halt, the RAMCFG read-backs show `SRAMSD` clear, `RCC_MEMENR` reads back with bits 0-3 and 10 set, the `.bin` verifies at 0x34200000, and `-g` starts it (takes MSP and PC from the vector table?). Never read AXISRAM3-7 before the enable: it freezes the system until a power cycle (RM0486 14).

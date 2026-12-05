@@ -52,7 +52,12 @@ Hooks the copter build for `Nucleo-N657X0-Q` uses. Everything is keyed on the MC
 - Libraries: `GPIO.cpp/.h` and `UARTDriver.cpp` count N6 in the GPIOv2 and USARTv3 family lists (pin mode save and restore, inversion and swap options).
 - ChibiOS: `STM32_SYS_CK` and `STM32_CORE_CK` in the N6 `hal_lld.h` (both the CPU clock); `SystemCoreClock` as initialized data, for `sysperf.c`.
 - Switched off in the board hwdef: crash dump (`AP_CRASHDUMP_ENABLED 0`; CrashCatcher's assembly is ARMv7-M, and the generator would turn the flash backend on by default from `FLASH_SIZE_KB` 2048), ADC (`HAL_USE_ADC FALSE`), gyro FFT (`HAL_GYROFFT_ENABLED 0`; `chibios.py` links a CMSIS-DSP library only for cortex-m4 and cortex-m7).
-- Not done, no driver in the N6 platform yet: the I2C, SPI, ADC, FDCAN, XSPI, SDMMC, RNG and USB hooks listed above.
+- SPI and I2C (2026-12-05, details in peripherals.md):
+  - `SPIDevice.cpp`: v2 API path under `HAL_LLD_SELECT_SPI_V2` (set by the ChibiOS N6 platform only): CFG1/CFG2 as H7, `data_cb`/`error_cb`, waits through `spi_wait_S()` = `spiSynchronizeS()`, and aborts on any non-OK result. v1 platforms compile to the same code.
+  - `I2CDevice.cpp`: `HAL_I2C_N6_100/400_TIMINGR` (64 MHz kernel clock, build check), N6 branches in the bus and device constructors, SMBus via CR1.
+  - `chibios_hwdef.py`: `STM32N6xx/` in `mcu_uses_I2Cv4()`; `write_I2C_config` uses `STM32_I2C_I2Cx_DMA_STREAM` for the shared-DMA lock on N6 (the LLD keeps `_DMA_CHANNEL` to itself under DMA3). The H7/F7 default of no I2C DMA (`:180`) does not apply to N6.
+  - `stm32n6_mcuconf.h`: kernel clock selection, IRQ and DMA priorities, unused buses off, I2C DMA switch.
+- Not done, no driver in the N6 platform yet: the ADC, FDCAN, XSPI, SDMMC, RNG and USB hooks listed above.
 
 ## Bootloader (`Tools/AP_Bootloader/`)
 
