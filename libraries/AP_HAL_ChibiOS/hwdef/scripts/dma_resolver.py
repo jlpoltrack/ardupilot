@@ -73,8 +73,24 @@ def can_share(periph, noshare_list):
 have_DMAMUX = False
 DMAMUX2_peripherals = []
 
+# True for MCUs with the DMA3 driver (STM32N6: GPDMA1 and HPDMA1, 16 channels each)
+have_DMA3 = False
+
+def dma3_request(key):
+    '''return DMA3 request line (STM32_DMA3_REQ_x in ChibiOS stm32_dma_registry.h),
+    None if the peripheral has no DMA request on STM32N6'''
+    if key.startswith('SDMMC') or key.startswith('SDIO'):
+        return None
+    if key.startswith('TIM'):
+        if 9 <= int(key[3:key.index('_')]) <= 14:
+            return None
+        key = key.replace('_UP', '_UPD').replace('_CH', '_CC')
+    return 'STM32_DMA3_REQ_' + key
+
 def dmamux_channel(key):
     '''return DMAMUX channel for H7'''
+    if have_DMA3:
+        return dma3_request(key)
     for p in DMAMUX2_peripherals:
         if key.find(p) != -1:
             return 'STM32_DMAMUX2_' + key
@@ -129,7 +145,7 @@ def get_sharing_priority(periph_list, priority_list):
             highest = prio
     return highest
 
-def generate_DMAMUX_map_mask(peripheral_list, channel_mask, noshare_list, dma_exclude, stream_ofs):
+def generate_DMAMUX_map_mask(peripheral_list, channel_mask, noshare_list, dma_exclude, stream_ofs, streams_per_dma=8):
     '''
     generate a dma map suitable for a board with a DMAMUX
 
@@ -153,8 +169,8 @@ def generate_DMAMUX_map_mask(peripheral_list, channel_mask, noshare_list, dma_ex
             mask = (1<<i)
             if available & mask != 0:
                 available &= ~mask
-                dma = (i // 8) + 1
-                stream = i % 8
+                dma = (i // streams_per_dma) + 1
+                stream = i % streams_per_dma
                 dma_map[p].append((dma,stream))
                 idsets[p].add(i)
                 break
@@ -175,8 +191,8 @@ def generate_DMAMUX_map_mask(peripheral_list, channel_mask, noshare_list, dma_ex
                 if (1<<ii) & available == 0:
                     continue
 
-                dma = (ii // 8) + 1
-                stream = ii % 8
+                dma = (ii // streams_per_dma) + 1
+                stream = ii % streams_per_dma
 
                 if (dma,stream) in dma_map[p]:
                     # this peripheral is already using the stream
@@ -200,8 +216,8 @@ def generate_DMAMUX_map_mask(peripheral_list, channel_mask, noshare_list, dma_ex
             if found is None:
                 continue
             base = (found+1) % 16
-            dma = (found // 8) + 1
-            stream = found % 8
+            dma = (found // streams_per_dma) + 1
+            stream = found % streams_per_dma
             dma_map[p].append((dma,stream))
             idsets[p].add(found)
         idx = (idx+1) % 16
@@ -297,8 +313,11 @@ def forbidden_list(p, peripheral_list):
 def write_dma_header(f, peripheral_list, mcu_type, dma_exclude=[],
                      dma_priority='', dma_noshare=[], quiet=False):
     '''write out a DMA resolver header file'''
-    global dma_map, have_DMAMUX, has_bdshot
+    global dma_map, have_DMAMUX, have_DMA3, has_bdshot
     timer_ch_periph = []
+    # peripherals with no DMA3 request line, reported as unassigned
+    dma3_no_request = []
+    streams_per_dma = 8
 
     if mcu_type.startswith('STM32H7'):
         global DMAMUX2_peripherals
@@ -327,6 +346,11 @@ def write_dma_header(f, peripheral_list, mcu_type, dma_exclude=[],
 
     if dma_map is None:
         have_DMAMUX = True
+        if mcu_type.startswith("STM32N6"):
+            have_DMA3 = True
+            streams_per_dma = 16
+            dma3_no_request = [periph for periph in peripheral_list if dma3_request(periph) is None]
+            peripheral_list = [periph for periph in peripheral_list if periph not in dma3_no_request]
         # ensure we don't assign dma for TIMx_CH as we share that with TIMx_UP
         timer_ch_periph = [periph for periph in peripheral_list if "_CH" in periph]
         dma_exclude += timer_ch_periph
@@ -335,7 +359,12 @@ def write_dma_header(f, peripheral_list, mcu_type, dma_exclude=[],
         else:
             stream_ofs = 0
 
-        dma_map = generate_DMAMUX_map(peripheral_list, noshare_list, dma_exclude, stream_ofs)
+        if have_DMA3:
+            # any request can use any channel. Only the 16 channels of GPDMA1
+            # (controller 1) are assigned, HPDMA1 is left for manual use
+            dma_map = generate_DMAMUX_map_mask(peripheral_list, 0xFFFF, noshare_list, dma_exclude, 0, streams_per_dma)
+        else:
+            dma_map = generate_DMAMUX_map(peripheral_list, noshare_list, dma_exclude, stream_ofs)
 
     if not quiet:
         print("Writing DMA map")
@@ -427,7 +456,7 @@ def write_dma_header(f, peripheral_list, mcu_type, dma_exclude=[],
             curr_dict[periph] = stream
             stream_assign[stream].append(periph)
             unassigned_new.remove(periph)
-    unassigned = unassigned_new
+    unassigned = unassigned_new + dma3_no_request
 
     for key in sorted(curr_dict.keys()):
         stream = curr_dict[key]
@@ -455,7 +484,7 @@ def write_dma_header(f, peripheral_list, mcu_type, dma_exclude=[],
 
     def order_by_streamid(key):
         stream = curr_dict[key]
-        return (stream[0] * 8 + stream[1]) * 20 + int(key[3:-3])
+        return (stream[0] * streams_per_dma + stream[1]) * 20 + int(key[3:-3])
 
     ordered_up_channels = sorted(ordered_up_channels, key=order_by_streamid)
     ordered_timers = []
@@ -478,6 +507,9 @@ def write_dma_header(f, peripheral_list, mcu_type, dma_exclude=[],
         is_i2cv4 = (key.startswith('I2C') and
                     not key.endswith('_RX') and not key.endswith('_TX'))
         stream_suffix = 'CHANNEL' if is_i2cv4 else 'STREAM'
+        if have_DMA3:
+            # the I2Cv4 LLD defines STM32_I2C_I2Cx_DMA_CHANNEL itself on DMA3
+            stream_suffix = 'STREAM'
         if curr_dict[key] == "STM32_DMA_STREAM_ID_ANY":
             f.write("#define %-30s STM32_DMA_STREAM_ID_ANY\n" % (chibios_dma_define_name(key)+stream_suffix))
             if not is_i2cv4:
@@ -494,6 +526,11 @@ def write_dma_header(f, peripheral_list, mcu_type, dma_exclude=[],
                 f.write("#define %-30s STM32_DMA_STREAM_ID(%u, %u)%s\n" %
                         (chibios_dma_define_name(key)+stream_suffix, dma_controller,
                              curr_dict[key][1], shared))
+            if have_DMA3 and (is_i2cv4 or key.startswith('SPI') or key.startswith('ADC')):
+                # the ChibiOS DMA3 LLDs take a channel mask, one bit selects a fixed channel
+                f.write("#define %-30s STM32_DMA3_CHANNEL_ID_MSK(%u, %u)\n" %
+                        ('STM32_%s_%s_DMA3_CHANNEL' % (key[:3], key), dma_controller,
+                             curr_dict[key][1]))
             if have_DMAMUX and "_UP" in key:
                 # share the dma with rest of the _CH ports
                 for ch in range(1,5):
@@ -523,7 +560,7 @@ def write_dma_header(f, peripheral_list, mcu_type, dma_exclude=[],
                             continue
                         f.write("#define %-30s %s\n" %
                                 (chibios_dma_define_name(chkey)+'CHAN',
-                                chan.replace('_UP', '_CH{}'.format(ch))))
+                                dmamux_channel(chkey)))
                 break
 
     f.write("\n// Mask of DMA streams which are shared\n")
@@ -534,7 +571,8 @@ def write_dma_header(f, peripheral_list, mcu_type, dma_exclude=[],
 
     # now generate UARTDriver.cpp DMA config lines
     f.write("\n\n// generated UART DMA configuration lines\n")
-    for u in range(1, 9):
+    # STM32N6 has UART9 and USART10
+    for u in range(1, 11 if have_DMA3 else 9):
         key = None
         if 'USART%u_TX' % u in peripheral_list:
             key = 'USART%u' % u
