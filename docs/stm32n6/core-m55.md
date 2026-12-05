@@ -16,7 +16,9 @@ Demo `CH/demos/various/RT-ARMCM55-QEMU-AN547` (commit `383417e1f`, README there)
 
 - ALT passes with defaults (FPU fast switching 3), with ArduPilot's debug options (system state check, statistics, checks, asserts, stack check, fill threads), and with `PORT_USE_FPU_FAST_SWITCHING=1`. About 500k context switches/s under QEMU (TZ: 337k); timing is not meaningful in QEMU.
 - QEMU reads FPDSCR.LTPSIZE as 4 even after a write of 0, so the LTPSIZE fix is unproven until the board.
-- Not tested in QEMU: caches, PMSAv8 regions, real interrupt load, stack-overflow faults.
+- PMSAv8 MPU tested (ChibiOS `35698c373`), including with `PORT_MPU_INITIALIZE=FALSE` and the MPU programmed by the application as ArduPilot will: 16 regions, regions 8-15 usable, a non-cacheable region (MAIR attribute 2) stays read/write while the suites run, a write to a read-only region gives MemManage (MMFSR 0x82) not HardFault, `mpuDisable` really disables.
+- Not tested in QEMU: caches (so the non-cacheable attribute's effect), execute-never on fetch, unprivileged access, real interrupt load.
+- `mpu_v8m.h` naming trap: `MPU_RBAR_AP_RW_RO` is AP 0b00, i.e. privileged RW with NO unprivileged access. Use `MPU_RBAR_AP_RO_NA` for a privileged read-only region (the null guard).
 
 ## FPSCR/FPDSCR (fixed)
 
@@ -25,10 +27,9 @@ FPDSCR resets to 0x00040000 (LTPSIZE = 4, no tail predication; PM 6.12.2, 6.12.6
 ## ALT follow-ups (from the port review, 2026-12-04)
 
 - Start with `PORT_USE_FPU_FAST_SWITCHING 1` and `PORT_MPU_INITIALIZE FALSE`; keep `PORT_SWITCHED_REGIONS_NUMBER 0` (by inspection, mode 3 with switched regions stores and loads the MPU block at different offsets).
-- Add `PORT_IRQ_ATTRIBUTES` to `ALT/chcore.h` (as ARMv7-M `chcore.h:670-683`), needed by `chibios_hwdef.py:1187`.
 - Kernel IRQ priorities 1..14 in the N6 mcuconf: ALT reserves 15 for PendSV. ALT pends PendSV at every ISR exit (one extra exception per interrupt; cost unmeasured).
 - Stack overflow (owner, 2026-12-04: keep ArduPilot's non-fatal report): done. New ALT option `PORT_ENABLE_THREAD_PSPLIM`; ArduPilot sets it FALSE, so thread PSPLIM is 0 and, with `CH_DBG_ENABLE_STACK_CHECK`, a software check calls `CH_CFG_STACK_OVERFLOW_HOOK` at voluntary switches (`port_switch`) and at preemption (`__port_schedule_next`, which ARMv7-M's check also covers since it preempts through `port_switch`). Passes an intentional overflow test on QEMU. As on ARMv7-M, an overflow that unwinds before the next switch is not seen, and the hook runs with the kernel locked (on preemption: inside PendSV).
-- `mpu_v8m.h` defects to fix before use: `MPU_REGION_8..15` all defined as 7; `mpuEnable` doesn't set MEMFAULTENA; `mpuDisable` doesn't clear `MPU->CTRL`.
+- `mpu_v8m.h` defects fixed (`c7b30742d`): `MPU_REGION_8..15` were all 7; `mpuEnable` now sets MEMFAULTENA, `mpuDisable` clears `MPU->CTRL`. `PORT_IRQ_ATTRIBUTES` added in the same commit.
 - `USB_Debug.cpp:909-965` reads `ctx.sp`/`port_intctx`: rewrite for ALT's `ctx.regs`, or disable for N6.
 - Open: CONTROL.SFPA handling in secure state (ALT writes CONTROL with SFPA clear) was not analysed; `svc` with PRIMASK set escalates to HardFault on v8-M (unverified).
 
