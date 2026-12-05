@@ -62,7 +62,7 @@ bool sdcard_init_raw(uint8_t sd_slowdown, uint8_t tries)
     if (sdcd.bouncebuffer == nullptr) {
         // allocate 4k-32k bouncebuffer for microSD to match size in
         // AP_Logger
-#if defined(STM32H7)
+#if defined(STM32H7) || defined(STM32N6)
         bouncebuffer_init(&sdcd.bouncebuffer, AP_FATFS_MAX_IO_SIZE, true);
         // allocation failure, pick a smaller size
         if (sdcd.bouncebuffer->dma_buf == nullptr) {

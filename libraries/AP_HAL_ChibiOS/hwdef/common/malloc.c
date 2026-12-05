@@ -376,7 +376,7 @@ void *malloc_dma(size_t size)
  */
 void *malloc_axi_sram(size_t size)
 {
-#if defined(STM32H7)
+#if defined(STM32H7) || defined(STM32N6)
     return malloc_flags(size, MEM_REGION_FLAG_AXI_BUS);
 #else
     return malloc_flags(size, MEM_REGION_FLAG_DMA_OK);
@@ -602,6 +602,16 @@ bool mem_is_dma_safe(const void *addr, uint32_t size, bool filesystem_op)
     }
     if (filesystem_op) {
         flags = MEM_REGION_FLAG_AXI_BUS;
+    }
+#elif defined(STM32N6)
+    if (filesystem_op) {
+        // SDMMC IDMA reaches only the AXI SRAMs (cacheable): whole cache lines, as on H7
+        if ((((uint32_t)addr) & 0x1F) != 0 || (size & 0x1F) != 0) {
+            return false;
+        }
+        flags = MEM_REGION_FLAG_AXI_BUS;
+    } else if (((uint32_t)addr) & 0x07) {
+        return false;
     }
 #elif defined(STM32F4)
     if (((uint32_t)addr) & 0x01) {
