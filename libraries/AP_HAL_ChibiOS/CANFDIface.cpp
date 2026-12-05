@@ -49,7 +49,7 @@
 #include <AP_CANManager/AP_CANManager.h>
 #include <AP_Common/ExpandingString.h>
 
-# if defined(STM32H7XX) || defined(STM32G4)
+# if defined(STM32H7XX) || defined(STM32G4) || defined(STM32N6XX)
 #include "CANFDIface.h"
 
 #define FDCAN1_IT0_IRQHandler      STM32_FDCAN1_IT0_HANDLER
@@ -65,11 +65,15 @@
 
 //Message RAM Allocations in Word lengths
 
-#if defined(STM32H7)
+#if defined(STM32H7) || defined(STM32N6)
 #define MAX_FILTER_LIST_SIZE 78U            //78 element Standard Filter List elements or 40 element Extended Filter List
 #define FDCAN_NUM_RXFIFO0_SIZE 108U         //6 Frames
 #define FDCAN_TX_FIFO_BUFFER_SIZE 126U      //7 Frames
-#define MESSAGE_RAM_END_ADDR 0x4000B5FC
+#define MESSAGE_RAM_END_ADDR (SRAMCAN_BASE + 0x9FCU)
+#if defined(STM32N6)
+// ILS bit 25 (Bus_Off Status line) is BOL in the N6 header, BOE in H7's
+#define FDCAN_ILS_BOE FDCAN_ILS_BOL
+#endif
 
 #elif defined(STM32G4)
 #define MAX_FILTER_LIST_SIZE 80U            //80 element Standard Filter List elements or 40 element Extended Filter List
@@ -477,6 +481,9 @@ bool CANIface::init(const uint32_t bitrate, const uint32_t fdbitrate)
         RCC->APB1ENR1  |= RCC_APB1ENR1_FDCANEN;
         RCC->APB1RSTR1 |= RCC_APB1RSTR1_FDCANRST;
         RCC->APB1RSTR1 &= ~RCC_APB1RSTR1_FDCANRST;
+#elif defined(STM32N6)
+        rccEnableAPB1H(RCC_APB1ENR2_FDCANEN, true);
+        rccResetAPB1H(RCC_APB1RSTR2_FDCANRST);
 #else
         RCC->APB1HENR  |= RCC_APB1HENR_FDCANEN;
         RCC->APB1HRSTR |= RCC_APB1HRSTR_FDCANRST;
@@ -587,7 +594,7 @@ bool CANIface::init(const uint32_t bitrate, const uint32_t fdbitrate)
     }
 
     //RX Config
-#if defined(STM32H7)
+#if defined(STM32H7) || defined(STM32N6)
     can_->RXESC = 0; //Set for 8Byte Frames
 #endif
 
@@ -1088,6 +1095,6 @@ extern "C"
     
 } // extern "C"
 
-#endif //defined(STM32H7XX) || defined(STM32G4)
+#endif //defined(STM32H7XX) || defined(STM32G4) || defined(STM32N6XX)
 
 #endif //HAL_NUM_CAN_IFACES
