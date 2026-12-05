@@ -213,15 +213,28 @@ uint32_t get_fattime()
 
 #if AP_FASTBOOT_ENABLED
 
+#if defined(STM32N6)
+// TAMP needs only its APB clock for the backup registers (RM0486 62.3.2); it is off
+// after a system reset, and an access without it freezes the system
+static void stm32n6_tamp_clock_enable(void)
+{
+    RCC->APB4ENSR1 = RCC_APB4ENSR1_RTCAPBENS;
+    (void)RCC->APB4ENR1;
+}
+#endif
+
 // get RTC backup registers starting at given idx
 void get_rtc_backup(uint8_t idx, uint32_t *v, uint8_t n)
 {
+#if defined(STM32N6)
+    stm32n6_tamp_clock_enable();
+#endif
     while (n--) {
 #if defined(STM32F1)
         (void)idx;
         __IO uint32_t *dr = (__IO uint32_t *)&BKP->DR1;
         *v++ = (dr[n/2]&0xFFFF) | (dr[n/2+1]<<16);
-#elif defined(STM32G4)
+#elif defined(STM32G4) || defined(STM32N6)
         *v++ = ((__IO uint32_t *)&TAMP->BKP0R)[idx++];
 #else
         *v++ = ((__IO uint32_t *)&RTC->BKP0R)[idx++];
@@ -232,7 +245,12 @@ void get_rtc_backup(uint8_t idx, uint32_t *v, uint8_t n)
 // set n RTC backup registers starting at given idx
 void set_rtc_backup(uint8_t idx, const uint32_t *v, uint8_t n)
 {
-#if !defined(STM32F1)
+#if defined(STM32N6)
+    // backup domain write access (RM0486 13.9.8), cleared by every system reset
+    stm32n6_tamp_clock_enable();
+    PWR->DBPCR = PWR_DBPCR_DBP;
+    (void)PWR->DBPCR;
+#elif !defined(STM32F1)
     if ((RCC->BDCR & RCC_BDCR_RTCEN) == 0) {
         RCC->BDCR |= STM32_RTCSEL;
         RCC->BDCR |= RCC_BDCR_RTCEN;
@@ -249,7 +267,7 @@ void set_rtc_backup(uint8_t idx, const uint32_t *v, uint8_t n)
         __IO uint32_t *dr = (__IO uint32_t *)&BKP->DR1;
         dr[n/2] =   (*v) & 0xFFFF;
         dr[n/2+1] = (*v) >> 16;
-#elif defined(STM32G4)
+#elif defined(STM32G4) || defined(STM32N6)
         ((__IO uint32_t *)&TAMP->BKP0R)[idx++] = *v++;
 #else
         ((__IO uint32_t *)&RTC->BKP0R)[idx++] = *v++;
