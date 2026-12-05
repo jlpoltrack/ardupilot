@@ -31,9 +31,13 @@
   - Found, not fixed: the U3 registry declares 8 GPDMA channels but its masks and ISR header describe 12.
   - New N6 request list from RM Table 98.
 - Behaviour vs H7: no circular bit (linked-list item in a 64 KB non-cached window); stop = suspend, wait SUSPF, reset (FIFO discarded); count in bytes, max 65535; error flags DTEF/ULEF/USEF/TOF.
-- ArduPilot code calling `dmaStream*` directly: `UARTDriver.cpp`, `RCOutput.cpp`, `RCOutput_bdshot.cpp`, `SoftSigReader.cpp`, `CrashDump_SD.cpp`. Proposed: a thin compatibility header in `hwdef/common` mapping these calls onto DMA3, then hand-review the UART idle and bdshot paths.
-- `shared_dma.h:21` `SHARED_DMA_MAX_STREAM_ID` 16 -> 32; keep fixed channel ids (one-bit masks) and the locks.
-- `dma_resolver.py`: N6 fits the DMAMUX path (`DMA_Map = None`), but 16 channels are hard-coded (`:152-207, :235, :458`) and output names are `STM32_DMA_STREAM_ID`/`STM32_DMAMUXn_*`; drop the H7 DMAMUX2/BDMA case; exclude TIM9-14.
+- ArduPilot DMA layer done 2026-12-05 (`80fbbb8247`, `4880856a5d`, `0c4dc50184`; compiles for N6 with zero warnings, 18 existing hwdefs generate identically, CubeOrange copter same size; nothing run):
+  - `hwdef/common/stm32_dma3_compat.h/.c`: `dmaStream*` on DMA3 under `STM32_DMA3_PRESENT`. Stream = DMA3 channel, id 0-15 GPDMA1, 16-31 HPDMA1; fixed allocation by id. `dmaSetRequestSource` writes REQSEL. Per-channel shadow state, everything programmed in `dmaStreamEnable` (a reset needs CBR1/CSAR/CDAR rewritten). No circular or memory-to-memory mode (compile error if used). Transfer count includes the FIFO level and is saved across disable.
+  - UART idle: `dma3StreamSuspend` (SUSP + SUSPIE) replaces "clear EN"; `dma3StreamIsActive` for the RX timer.
+  - `shared_dma.h`: 32 ids on DMA3, 16 elsewhere unchanged.
+  - `dma_resolver.py`: N6 path (`DMA_Map = None`, `STM32N6*`) assigns only GPDMA1's 16 channels; emits `STM32_DMA_STREAM_ID(1, n)` and `STM32_DMA3_REQ_*`, plus `STM32_<x>_DMA3_CHANNEL` masks for SPI/ADC/I2C LLDs; TIM9-14 and SDMMC go to unassigned.
+  - Unproven: suspend interrupt on UART idle, FIFO contents at stop (counted as not transferred), a byte arriving during the RX-timer disable window, bdshot REQSEL switching, DMAR bursts without DBSS, HPDMA1.
+  - ChibiOS DMA3 driver issues found: `STM32_DMA3_CSR_FIFOL_MASK` is 7 bits (RM 19.8.8: 8); `dma3ChannelSuspend/Enable` use `CCR |=` and can re-enable a channel that just completed; `dma3ChannelDisable` ignores FIFO contents.
 - DShot: burst via DCR/DMAR with DBSS = 0001 (update) or 0010-0101 (CC1-4); bdshot reprograms REQSEL instead of `dmaSetRequestSource`. Risk: reset drops FIFO contents on capture timeout.
 
 ## Order of work (smallest first)
