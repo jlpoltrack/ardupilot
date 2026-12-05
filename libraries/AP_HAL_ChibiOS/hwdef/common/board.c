@@ -376,8 +376,8 @@ void __early_init(void) {
 }
 
 #if HAL_USE_HW_RNG && defined(RNG) && defined(STM32N6)
-// RNG configuration C of RM0486 Table 398 (A, the NIST certified one, needs ST AN4230);
-// kernel clock HSIS 64 MHz, the clock the table was validated at, so CLKDIV 0
+// RNG configuration C of RM0486 Table 398, validated at the fixed 64 MHz HSIS kernel clock (CLKDIV 0);
+// AN4230 Table 3's N6 values are for a 48 MHz RNG clock and not certified (docs/stm32n6/peripherals.md)
 #define STM32N6_RNG_CR_CONFIG ((0x0FU << RNG_CR_RNG_CONFIG1_Pos) | (0xDU << RNG_CR_RNG_CONFIG3_Pos))
 #define STM32N6_RNG_HTCR      0x0000AAC7U
 
