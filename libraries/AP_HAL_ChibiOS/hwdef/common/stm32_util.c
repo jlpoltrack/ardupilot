@@ -634,3 +634,27 @@ void stm32_disable_cm4_core() {
     }
 }
 #endif // DUAL_CORE
+
+#if defined(STM32N6)
+// ES0620 ES_28: the boot ROM can fail after a software reset unless these selections are at reset (0).
+// Only differing fields are written; their reset sources (HCLK, PCLK, HSI, HSE/2) run (ES_29)
+void stm32n6_restore_clock_muxes(void)
+{
+    const struct {
+        __IO uint32_t *reg;
+        uint32_t mask;
+    } es28[] = {
+        { &RCC->CCIPR6, RCC_CCIPR6_XSPI1SEL_Msk | RCC_CCIPR6_OTGPHY1CKREFSEL_Msk },
+        { &RCC->CCIPR7, RCC_CCIPR7_PERSEL_Msk | RCC_CCIPR7_RTCSEL_Msk },
+        { &RCC->CCIPR8, RCC_CCIPR8_SDMMC1SEL_Msk | RCC_CCIPR8_SDMMC2SEL_Msk },
+        { &RCC->CCIPR13, RCC_CCIPR13_USART1SEL_Msk | RCC_CCIPR13_USART2SEL_Msk |
+                         RCC_CCIPR13_UART4SEL_Msk | RCC_CCIPR13_UART5SEL_Msk },
+    };
+    for (uint8_t i = 0; i < sizeof(es28) / sizeof(es28[0]); i++) {
+        if ((*es28[i].reg & es28[i].mask) != 0U) {
+            *es28[i].reg &= ~es28[i].mask;
+            (void)*es28[i].reg;
+        }
+    }
+}
+#endif // STM32N6

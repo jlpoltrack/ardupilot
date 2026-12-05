@@ -270,31 +270,84 @@ static void stm32_gpio_init(void) {
 #endif //!STM32F100_MCUCONF
 
 #if defined(STM32N6)
-/*
-  check the TCM split this image is linked for; the loader or bootloader applies it, as the sizes
-  are write-once until power-on reset and taken by the core at reset (RM0486 16.1.3, 10.3.2)
- */
-static void stm32n6_tcm_check(void)
+// SYSCFG_CM55TCMCR sizes, and the wait-state disable bits that must stay clear for extended TCM
+// (DS14791 Table 25)
+#define STM32N6_TCMCR_MASK (SYSCFG_CM55TCMCR_CFGDTCMSZ_Msk | SYSCFG_CM55TCMCR_CFGITCMSZ_Msk | \
+                            SYSCFG_CM55TCMCR_DTCMWSDISABLE_Msk | SYSCFG_CM55TCMCR_ITCMWSDISABLE_Msk)
+
+// true if register and core hold the TCM split this image is linked for; the sizes are write-once
+// until power-on reset and taken by the core at reset (RM0486 16.1.3, 10.3.2)
+bool stm32n6_tcm_split_ok(void)
 {
   // crt0 has enabled both TCMs before the first stack access (CRT0_TCM_ENABLE)
   RCC->APB4ENSR2 = RCC_APB4ENSR2_SYSCFGENS;
   (void)RCC->APB4ENR2;
 
-  // the wait-state disable bits must stay clear for extended TCM (DS14791 Table 25)
-  const uint32_t mask = SYSCFG_CM55TCMCR_CFGDTCMSZ_Msk | SYSCFG_CM55TCMCR_CFGITCMSZ_Msk |
-                        SYSCFG_CM55TCMCR_DTCMWSDISABLE_Msk | SYSCFG_CM55TCMCR_ITCMWSDISABLE_Msk;
   // the sizes the core runs with, same encoding (PM0273 6.8.5)
   const uint32_t itcm_sz = (MEMSYSCTL->ITCMCR & MEMSYSCTL_ITCMCR_SZ_Msk) >> MEMSYSCTL_ITCMCR_SZ_Pos;
   const uint32_t dtcm_sz = (MEMSYSCTL->DTCMCR & MEMSYSCTL_DTCMCR_SZ_Msk) >> MEMSYSCTL_DTCMCR_SZ_Pos;
-  if ((SYSCFG->CM55TCMCR & mask) == HAL_CM55TCMCR_SIZE &&
-      ((dtcm_sz << 4) | itcm_sz) == HAL_CM55TCMCR_SIZE) {
+  return (SYSCFG->CM55TCMCR & STM32N6_TCMCR_MASK) == HAL_CM55TCMCR_SIZE &&
+         ((dtcm_sz << 4) | itcm_sz) == HAL_CM55TCMCR_SIZE;
+}
+
+#ifdef HAL_BOOTLOADER_BUILD
+// RCC_CCIPR6 as the boot ROM left it, for the debugger (ES0620 ES_29); not cleared at startup
+__attribute__((section(".ram0"))) volatile uint32_t stm32n6_boot_ccipr6;
+
+// write the split (both sizes in one access), read back, ES_28 restore, reset so the core takes it.
+// A write that does not take (written since power-on) leaves main() to keep the app from starting
+static void stm32n6_tcm_apply(void)
+{
+  if (stm32n6_tcm_split_ok()) {
     return;
   }
-  // linked for another split: the ITCM, DTCM or FLEXRAM it uses is not there. Stop
-  // before the ITCM copy; a debugger finds the PC here (docs/stm32n6/memory-security.md)
+  if ((SYSCFG->CM55TCMCR & STM32N6_TCMCR_MASK) != HAL_CM55TCMCR_SIZE) {
+    SYSCFG->CM55TCMCR = HAL_CM55TCMCR_SIZE;
+    if ((SYSCFG->CM55TCMCR & STM32N6_TCMCR_MASK) != HAL_CM55TCMCR_SIZE) {
+      return;
+    }
+  } else if ((RCC->RSR & RCC_RSR_SFTRSTF) != 0U) {
+    // written but not taken although a software reset happened: no reset loop
+    return;
+  }
+  stm32n6_restore_clock_muxes();
+  NVIC_SystemReset();
+}
+
+// the ROM leaves XSPI1 swapped onto port 2: idle it (ES0620 ES_62/64), reset XSPI1/2 and XSPIM (direct
+// mode), and put XSPI1SEL back to reset while the ROM's source still runs (ES_28, ES_29)
+static void stm32n6_xspi_handover(void)
+{
+  // an XSPI register access without its clock freezes the system
+  if ((RCC->AHB5ENR & RCC_AHB5ENR_XSPI1EN) != 0U) {
+    if ((XSPI1->SR & XSPI_SR_BUSY) != 0U) {
+      __DSB();
+      XSPI1->CR |= XSPI_CR_ABORT;
+      // no timer yet: bounded by a count, a few ms at the ROM's clocks
+      for (uint32_t i = 0; i < 1000000U && (XSPI1->CR & XSPI_CR_ABORT) != 0U; i++) {
+      }
+    }
+    XSPI1->CR = 0U;
+  }
+  rccResetXSPI1();
+  rccDisableXSPI1();
+  rccResetXSPI2();
+  rccResetXSPIM();
+  RCC->CCIPR6 &= ~RCC_CCIPR6_XSPI1SEL_Msk;
+  (void)RCC->CCIPR6;
+}
+#else
+// the loader or bootloader applies the split; with another one this image's TCM or FLEXRAM is not
+// there. Stop before the ITCM copy; a debugger finds the PC here (docs/stm32n6/memory-security.md)
+static void stm32n6_tcm_check(void)
+{
+  if (stm32n6_tcm_split_ok()) {
+    return;
+  }
   while (true) {
   }
 }
+#endif // HAL_BOOTLOADER_BUILD
 
 /*
   PMSAv8 MPU: AHBSRAM non-cacheable for DMA buffers and DMA3 link lists, as SRAM4 on H7.
@@ -331,8 +384,16 @@ static void stm32n6_mpu_init(void)
  */
 void __early_init(void) {
 #if defined(STM32N6)
+#ifdef HAL_BOOTLOADER_BUILD
+  // the boot ROM's MPU limits execution to the loaded image: replace it first
+  stm32n6_mpu_init();
+  stm32n6_tcm_apply();
+  stm32n6_boot_ccipr6 = RCC->CCIPR6;
+  stm32n6_xspi_handover();
+#else
   stm32n6_tcm_check();
   stm32n6_mpu_init();
+#endif
 #endif
 #if !defined(STM32F1)
   stm32_gpio_init();

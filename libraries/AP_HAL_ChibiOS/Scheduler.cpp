@@ -313,7 +313,7 @@ void Scheduler::reboot(bool hold_in_bootloader)
 
     // disable all interrupt sources
     port_disable();
-
+    stm32_before_software_reset();
     // reboot
     NVIC_SystemReset();
 }

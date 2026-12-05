@@ -216,6 +216,20 @@ extern stkalign_t __main_thread_stack_end__;
 
 void stm32_disable_cm4_core(void);
 
+#if defined(STM32N6)
+// ES0620 ES_28: put the listed kernel clock selections back to reset values before a software reset
+void stm32n6_restore_clock_muxes(void);
+// true if the core runs with the TCM split this image is linked for (board.c)
+bool stm32n6_tcm_split_ok(void);
+#endif
+
+// call right before NVIC_SystemReset(); on STM32N6 the boot ROM can fail after it otherwise (ES_28)
+#if defined(STM32N6)
+#define stm32_before_software_reset() stm32n6_restore_clock_muxes()
+#else
+#define stm32_before_software_reset() do {} while (0)
+#endif
+
 #ifdef __cplusplus
 }
 #endif
