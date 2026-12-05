@@ -12,7 +12,9 @@ Everything here is unverified until run on a Nucleo-N657X0-Q. Add a line when a 
 - [ ] Image loads into AXISRAM over SWD in dev boot and reaches `main` (CubeProgrammer or ST's GDB server).
 - [ ] Clock tree: CPU 600 MHz from HSE 48 MHz (MCO or timer measurement).
 - [ ] ChibiOS RT test suite passes over USART1 VCP (PE5/PE6).
-- [ ] FPU context switch with FP use in several threads; LTPSIZE = 4 after reset.
+- [ ] FPU context switch with FP use in several threads (passes on QEMU); FPDSCR reads 0x00040000 after startup (QEMU always reads LTPSIZE 4, so only the board proves the crt0 fix).
+- [ ] RT suite with ArduPilot's kernel debug options on the ALT port (passes on QEMU).
+- [ ] Stack overflow in a thread gives the expected PSPLIM UsageFault.
 - [ ] Idle WFI does not stop the system tick (LPEN bits).
 - [ ] Cache line size: read CCSIDR (assumed 32 bytes).
 - [ ] DBGMCU IDCODE value on this silicon (ES_6).

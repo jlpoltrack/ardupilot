@@ -1,24 +1,36 @@
 # Cortex-M55 kernel port
 
-Paths: `CH` = `modules/ChibiOS`, `TZ` = `CH/os/common/ports/ARMv8-M-ML-TZ`, `HC` = `libraries/AP_HAL_ChibiOS/hwdef/common`. PM = PM0273 Rev 3.
+Paths: `CH` = `modules/ChibiOS`, `TZ` = `CH/os/common/ports/ARMv8-M-ML-TZ`, `ALT` = `CH/os/common/ports/ARMv8-M-ML-ALT`, `HC` = `libraries/AP_HAL_ChibiOS/hwdef/common`. PM = PM0273 Rev 3.
 
-## Which port
+## Which port: ARMv8-M-ML-ALT (decided 2026-12-04)
 
 - ChibiOS here is RT 7.0.6 / HAL 9.1.0. Licence switch `CH_CUSTOMER_LIC_PORT_CM55` is TRUE.
-- `TZ` is the only in-tree port accepting `CORTEX_MODEL 55` (`TZ/chcore.h:320-360`); the plain `ARMv8-M-ML` port accepts only 33.
-- Use `PORT_KERNEL_MODE_NORMAL` (secure, never switches to non-secure), build without `-mcmse`; IRQs then stay secure.
-- Upstream has a newer `ARMv8-M-ML-ALT` port (accepts 55, static PMSAv8 setup), not in this tree. Review it before choosing.
+- Run `PORT_KERNEL_MODE_NORMAL`-style (secure, never switches to non-secure), build without `-mcmse`; IRQs stay secure.
+- **ALT is backported** into the fork (ChibiOS `stm32n6`): verbatim from upstream ChibiOS `fd2e59c3` (2026-05-31) in commit `6eb9904a8`, then `4ad832085` adds an in-tree `port.mk`, `PORT_WORKING_AREA` (RT 7.0.6 needs it) and FPDSCR/FPSCR = 0x00040000 for model 55. `mpu_v8m.h` sits flat in `CH/os/common/ports/ARM-common/`.
+- Why not TZ: confirmed on QEMU, TZ halts "SV#4" at the first context switch with `CH_DBG_SYSTEM_STATE_CHECK` (`__dbg_check_lock` called with the kernel already locked) and fails to link with `CH_DBG_STATISTICS` (`chcoreasm.S:261` typo). By inspection it also lacks the preemption recheck in PendSV, has an empty `port_extctx` (ArduPilot's fault handlers won't compile), and upstream no longer maintains it. ALT's `port_extctx` matches ARMv7-M's.
+- ALT exists only on upstream trunk (RT 8 in development) and was still being fixed in 2026; it uses nothing newer than RT 7.0.6.
 
-## State of TZ
+## Tested on QEMU (mps3-an547, Cortex-M55)
 
-- Context in `thread_t.ctx`; switch via `svc #0`, preemption via PendSV.
-- FPU lazy stacking on; S16-S31 saved by the switch; VPR is in the hardware FP frame (PM 4.3.7.1) so no MVE state is lost while FPCCR.TS = 0.
-- Stack limits MSPLIM/PSPLIM set in crt0; per-thread PSPLIM when `CH_DBG_ENABLE_STACK_CHECK` (ArduPilot: on). An overflow becomes a fault, not the current non-fatal report.
-- Gaps: no MPU guard pages; no `PORT_IRQ_ATTRIBUTES` (ArduPilot patch exists only in ARMv7-M); `chcoreasm.S:261` calls `_stats_stop_measure_crit_thd` (should be two leading underscores, breaks `CH_DBG_STATISTICS`); `__port_thread_start` lacks `__dbg_check_unlock` (probably breaks `CH_DBG_SYSTEM_STATE_CHECK`, on in ArduPilot assert builds).
+Demo `CH/demos/various/RT-ARMCM55-QEMU-AN547` (commit `383417e1f`, README there): RT and OSLIB suites plus an FPU context check, exit status via semihosting.
 
-## Bug to fix first
+- ALT passes with defaults (FPU fast switching 3), with ArduPilot's debug options (system state check, statistics, checks, asserts, stack check, fill threads), and with `PORT_USE_FPU_FAST_SWITCHING=1`. About 500k context switches/s under QEMU (TZ: 337k); timing is not meaningful in QEMU.
+- QEMU reads FPDSCR.LTPSIZE as 4 even after a write of 0, so the LTPSIZE fix is unproven until the board.
+- Not tested in QEMU: caches, PMSAv8 regions, real interrupt load, stack-overflow faults.
 
-`CH/os/common/startup/ARMCMx/compilers/GCC/crt0_v8m-ml.S:246-253` writes FPSCR = 0 and FPDSCR = 0. FPDSCR resets to 0x00040000 (LTPSIZE = 4, no tail predication; PM 6.12.2, 6.12.6). Write 0x00040000 to both.
+## FPSCR/FPDSCR (fixed)
+
+FPDSCR resets to 0x00040000 (LTPSIZE = 4, no tail predication; PM 6.12.2, 6.12.6); `crt0_v8m-ml.S` wrote 0. New crt0 option `CRT0_FPDSCR_INIT` (default 0, commit `accbc3c93`): the N6 startup makefile must pass `-DCRT0_FPDSCR_INIT=0x00040000` to the assembler. ALT sets the same value itself for model 55.
+
+## ALT follow-ups (from the port review, 2026-12-04)
+
+- Start with `PORT_USE_FPU_FAST_SWITCHING 1` and `PORT_MPU_INITIALIZE FALSE`; keep `PORT_SWITCHED_REGIONS_NUMBER 0` (by inspection, mode 3 with switched regions stores and loads the MPU block at different offsets).
+- Add `PORT_IRQ_ATTRIBUTES` to `ALT/chcore.h` (as ARMv7-M `chcore.h:670-683`), needed by `chibios_hwdef.py:1187`.
+- Kernel IRQ priorities 1..14 in the N6 mcuconf: ALT reserves 15 for PendSV. ALT pends PendSV at every ISR exit (one extra exception per interrupt; cost unmeasured).
+- Stack overflow: PSPLIM is always switched, so an overflow is a UsageFault, not ArduPilot's non-fatal `CH_CFG_STACK_OVERFLOW_HOOK`. Owner decision: accept the fault or add a software check in `port_switch`.
+- `mpu_v8m.h` defects to fix before use: `MPU_REGION_8..15` all defined as 7; `mpuEnable` doesn't set MEMFAULTENA; `mpuDisable` doesn't clear `MPU->CTRL`.
+- `USB_Debug.cpp:909-965` reads `ctx.sp`/`port_intctx`: rewrite for ALT's `ctx.regs`, or disable for N6.
+- Open: CONTROL.SFPA handling in secure state (ALT writes CONTROL with SFPA clear) was not analysed; `svc` with PRIMASK set escalates to HardFault on v8-M (unverified).
 
 ## MPU: PMSAv7 to PMSAv8 (PM 6.6.2)
 
@@ -28,7 +40,7 @@ Paths: `CH` = `modules/ChibiOS`, `TZ` = `CH/os/common/ports/ARMv8-M-ML-TZ`, `HC`
 
 ## Caches (PM 6.5)
 
-- In-tree CMSIS is Core 5.1: no `core_cm55.h`, no `cachel1_armv7.h`, `core_cm33.h` has no cache functions. Add an N6-only copy of CMSIS 5.9+ rather than upgrading for all boards.
+- In-tree CMSIS is Core 5.1: no `core_cm55.h`, no `cachel1_armv7.h`, `core_cm33.h` has no cache functions. Done: CMSIS 5.9.0 Core headers added separately in `CH/os/common/ext/ARM/CMSIS-5.9` (commit `5ba163576`); other boards keep 5.1.
 - `crt1.c:143-146, 263-268` enables caches only for model 7; add 55. Caches are unknown at power-up: invalidate first.
 - ArduPilot cache call sites (`stm32_util.c`, `bouncebuffer.c`, `flash.c`, `malloc.c`, bootloader) are portable once the functions exist. They assume 32-byte lines: read CCSIDR on hardware to confirm.
 - ES_17: keep `HAL_DISABLE_DCACHE` for debug builds.
@@ -45,13 +57,13 @@ Paths: `CH` = `modules/ChibiOS`, `TZ` = `CH/os/common/ports/ARMv8-M-ML-TZ`, `HC`
 - Hard-coded today: ARMv7-M `port.mk` (`HC/chibios_board.mk:116`), `-mfpu=fpv4-sp-d16` default (`HC/chibios_common.mk:32-34`), CrashCatcher ARMv7-M asm, DSP libs for M4/M7, `ARM_MATH_CM4/CM7` only (`chibios_hwdef.py:1313-1319`).
 - Needed: `-mcpu=cortex-m55 -mfloat-abi=hard` (no `-mfpu`), `HAL_HAVE_HARDWARE_DOUBLE`. Use `+nomve` for bring-up.
 - Local GCC 15.3.1 accepts it (multilib `v8-m.main+dp/hard`). ArduPilot's pinned GCC 10-2020-q4 is not installed here; M55 support unverified.
-- Fault/crash glue reading `port_extctx`/`port_intctx` (`system.cpp:99-301`, `USB_Debug.cpp:909-961`, CrashCatcher) will not compile as is; disable at first.
+- Fault/crash glue: `system.cpp:99-301` should compile against ALT's `port_extctx` (unverified); `USB_Debug.cpp:909-961` and CrashCatcher will not; disable at first.
 
 ## Ranked changes
 
 1. N6 prerequisites: CMSIS core and device headers, `cmparams.h`, startup makefile, HAL port, MCU script (high effort).
-2. Port selection in `chibios_board.mk`; harden TZ or backport ALT (high risk: context-switch code).
-3. FPSCR/FPDSCR fix, caches for model 55 (low effort, high impact if missed).
+2. Port selection in `chibios_board.mk` (ALT backported and QEMU-tested; follow-ups above).
+3. Caches for model 55 (low effort, high impact if missed). FPSCR/FPDSCR fix done; the N6 makefile must set `CRT0_FPDSCR_INIT`.
 4. PMSAv8 helper and MPU users (medium).
 5. Fault and crash glue (medium; disable first).
 6. Linker generation for no internal flash, crt0 names, stack alignment (medium).

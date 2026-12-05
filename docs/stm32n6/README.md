@@ -18,7 +18,7 @@ Findings come from ST's documents (kept untracked in `vendor/`, see [vendor-docs
 ## Where things stand (2026-12-04)
 
 - No STM32N6 support exists in ChibiOS: not in ArduPilot's ChibiOS fork, not in upstream ChibiOS (GitHub mirror, last commit 2026-05-31). No `core_cm55.h` either.
-- ChibiOS has a Cortex-M55-capable kernel port (`ARMv8-M-ML-TZ`, licence switch on), never used by ArduPilot; upstream also has a newer `ARMv8-M-ML-ALT` port.
+- Kernel port chosen: upstream's `ARMv8-M-ML-ALT`, backported into the ChibiOS fork and passing the RT/OSLIB test suites on QEMU's Cortex-M55 machine, including ArduPilot's kernel debug options. The in-tree `ARMv8-M-ML-TZ` port fails those options (see [core-m55.md](core-m55.md)).
 - Most N6 peripherals are H5/U3-generation IP that ChibiOS LLDs already drive. The real work is the platform layer (clocks, registry, IRQs), the DMA driver (GPDMA/HPDMA, 2 x 16 channels), the USB HS PHY glue, PMSAv8 MPU, and ArduPilot's ARMv7-M assumptions.
 - No internal flash: the boot ROM loads a first-stage loader (FSBL) from the external octal NOR into AXISRAM2. This decides how ArduPilot's bootloader works.
 
@@ -32,10 +32,10 @@ Findings come from ST's documents (kept untracked in `vendor/`, see [vendor-docs
 
 ## Plan
 
-No Nucleo yet (owner, 2026-12-04): each phase is done when it builds cleanly and passes checks that need no board (map file and section addresses, vector table, size, generated hwdef headers, unit tests where they exist). The board checks listed under each phase are collected in [hardware-checks.md](hardware-checks.md) for when the Nucleo arrives. QEMU has no N6 machine, but its `mps3-an547` machine emulates a Cortex-M55 (from memory; QEMU is not installed on this Mac): a candidate for testing the kernel port (context switch, FPU, stack limits, PMSAv8) with the RT test suite before the board arrives. N6 peripherals and clocks can only be proven on the board.
+No Nucleo yet (owner, 2026-12-04): each phase is done when it builds cleanly and passes checks that need no board (map file and section addresses, vector table, size, generated hwdef headers, unit tests where they exist). The board checks listed under each phase are collected in [hardware-checks.md](hardware-checks.md) for when the Nucleo arrives. QEMU has no N6 machine, but its `mps3-an547` machine emulates a Cortex-M55: the kernel port is tested there with the RT test suite (`modules/ChibiOS/demos/various/RT-ARMCM55-QEMU-AN547`, `make run`; QEMU 11.1.4 from Homebrew). N6 peripherals, clocks and caches can only be proven on the board.
 
-0. **Infrastructure.** Fork `ArduPilot/ChibiOS`, branch `stm32n6`, point the submodule at it on this branch (AGENTS.md: never edit `modules/` in place). Add N6-only CMSIS: `core_cm55.h` and cache header (CMSIS 5.9+), ST's `stm32n657xx.h`. Choose the kernel port (harden `ARMv8-M-ML-TZ` or backport `ARMv8-M-ML-ALT`).
-1. **ChibiOS blinky + shell** on the Nucleo, no ArduPilot. New `STM32N6xx` platform: `hal_lld` (RCC/PWR to 600 MHz, RAM enables, I/O compensation workaround), registry, ISR table, `cmparams.h`, startup makefile; GPIOv2 with ports N-Q (fix EXTI port index); USARTv3 serial on USART1 (VCP) without DMA; system tick on a 32-bit timer. Kernel fixes: FPSCR/FPDSCR LTPSIZE=4 in crt0, stats symbol, `__dbg_check_unlock`. Done when the RT test suite image builds and links at AXISRAM addresses (board check: suite passes over the VCP).
+0. **Infrastructure.** Fork `ArduPilot/ChibiOS`, branch `stm32n6`, point the submodule at it on this branch (AGENTS.md: never edit `modules/` in place). Add N6-only CMSIS: `core_cm55.h` and cache header (CMSIS 5.9+), ST's `stm32n657xx.h`. Choose the kernel port. Done 2026-12-04 except `stm32n657xx.h`: fork and submodule, CMSIS 5.9, ALT backported and QEMU-tested.
+1. **ChibiOS blinky + shell** on the Nucleo, no ArduPilot. New `STM32N6xx` platform: `hal_lld` (RCC/PWR to 600 MHz, RAM enables, I/O compensation workaround), registry, ISR table, `cmparams.h`, startup makefile; GPIOv2 with ports N-Q (fix EXTI port index); USARTv3 serial on USART1 (VCP) without DMA; system tick on a 32-bit timer. Kernel: pass `-DCRT0_FPDSCR_INIT=0x00040000` to the assembler, ALT follow-ups in core-m55.md. Done when the RT test suite image builds and links at AXISRAM addresses (board check: suite passes over the VCP).
 2. **DMA, MPU, caches.** Extend `DMA3v1` to GPDMA1 + HPDMA1 (16 + 16 channels, security bits, N6 request list), RIF setup for DMA masters, PMSAv8 no-cache region, cache enable for model 55. Then SPI (SPIv4) and I2C (I2Cv4) with DMA. Done when SPI and I2C build against the extended DMA driver (board check: SPI loopback and an I2C sensor with DMA and caches on).
 3. **ArduPilot on the Nucleo, from RAM.** `STM32N657xx.py` (pins and AF table from DS14791, RAM map), hwdef glue (`mcuconf`, `chibios_board.mk` port selection, flags, linker for a RAM-only image), watchdog, `HAL_USE_EMPTY_STORAGE`, UART DMA on DMA3 (compatibility header for `dmaStream*`), `shared_dma`/`dma_resolver.py` for 32 channels. Done when `./waf configure --board Nucleo-N657X0-Q && ./waf copter` builds (board check: boots and talks MAVLink over the VCP).
 4. **Boot from flash.** ArduPilot bootloader as the FSBL (unsigned header via `STM32_SigningTool_CLI -nk`, runs from AXISRAM2), XSPI2 octal driver for the MX25UM51245G (`AP_FlashIface`), app in flash at 0x70100000 either XIP or copied to RAM; parameters in external flash; ES_28 clock-mux restore before every software reset. Done when the bootloader and the signed-header images build (board check: boots on power-up, updates over MAVLink).
@@ -43,7 +43,7 @@ No Nucleo yet (owner, 2026-12-04): each phase is done when it builds cleanly and
 
 ## Open questions
 
-- Kernel port: harden `ARMv8-M-ML-TZ` or backport `ARMv8-M-ML-ALT` (needs a review of ALT).
+- Stack overflow under ALT: accept PSPLIM's UsageFault, or add a software check that keeps ArduPilot's non-fatal stack-overflow report.
 - Boot model: XIP from 0x70100000 or copy to RAM (4.2 MB SRAM makes copy-to-RAM feasible and faster).
 - Parameter storage location in the 64 MB NOR.
 - Toolchain: keep local GCC 15.3 for the port, or prove the pinned GCC 10.
