@@ -12,9 +12,19 @@ OSCILLATOR_HZ 48000000
 FLASH_SIZE_KB 128
 FLASH_RESERVE_START_KB 0
 
+define AP_BOOTLOADER_FLASHING_ENABLED 0
+
 # no parameter storage until the NOR backend exists
 define HAL_USE_EMPTY_STORAGE 1
 define HAL_STORAGE_SIZE 16384
+
+# TODO(N6): not ported yet, see docs/stm32n6/README.md Phase 3
+# no ADC driver in the ChibiOS N6 platform
+define HAL_USE_ADC FALSE
+# no Cortex-M55 CMSIS-DSP library
+define HAL_GYROFFT_ENABLED 0
+# CrashCatcher has ARMv7-M assembly only
+define AP_CRASHDUMP_ENABLED 0
 
 # LEDs, active low
 PG10 LED_RED OUTPUT HIGH
