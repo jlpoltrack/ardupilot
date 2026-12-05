@@ -1,0 +1,31 @@
+# hw definition file for the ST Nucleo-N657X0-Q (STM32N657, no internal flash)
+# development boot: the debugger loads the image into AXISRAM, no bootloader
+
+MCU STM32N6xx STM32N657xx
+
+# TODO(N6): board ID not yet in board_types.txt
+APJ_BOARD_ID 1000
+
+OSCILLATOR_HZ 48000000
+
+# no internal flash; placeholder as on H750 boards
+FLASH_SIZE_KB 128
+FLASH_RESERVE_START_KB 0
+
+# no parameter storage until the NOR backend exists
+define HAL_USE_EMPTY_STORAGE 1
+define HAL_STORAGE_SIZE 16384
+
+# LEDs, active low
+PG10 LED_RED OUTPUT HIGH
+PG0 LED_GREEN OUTPUT HIGH
+PG8 LED_BLUE OUTPUT HIGH
+define HAL_GPIO_A_LED_PIN 10
+
+# VCP on ST-LINK
+PE5 USART1_TX USART1
+PE6 USART1_RX USART1
+SERIAL_ORDER USART1
+
+PA13 JTMS-SWDIO SWD
+PA14 JTCK-SWCLK SWD
