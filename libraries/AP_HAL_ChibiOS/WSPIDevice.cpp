@@ -41,9 +41,10 @@ static const struct WSPIDriverInfo {
 #define WSPIDEV_MODE1 0
 #if HAL_USE_QUADSPI
 #define WSPIDEV_MODE3 STM32_DCR_CK_MODE
-#else
+#elif !HAL_USE_XSPI
 #define WSPIDEV_MODE3 STM32_DCR1_CK_MODE
 #endif
+// the XSPI has no clock mode 3 (RM0486 28.4.22): a MODE3 device fails to compile
 
 // device list comes from hwdef.dat
 WSPIDesc WSPIDeviceManager::device_table[] = { HAL_WSPI_DEVICE_LIST };
@@ -85,9 +86,43 @@ WSPIDesc WSPIDeviceManager::device_table[] = { HAL_WSPI_DEVICE_LIST };
 #endif
 #endif
 
+#if defined(STM32_WSPI_USE_XSPI1) && STM32_WSPI_USE_XSPI1
+#if (STM32_XSPI1CLK < HAL_XSPI1_CLK)
+#error "Flash speed must not be greater than XSPI1 Clock"
+#endif
+#if (STM32_XSPI1CLK % HAL_XSPI1_CLK)
+#warning "XSPI1 clock not an integer multiple of flash speed"
+#endif
+#endif
+
+#if defined(STM32_WSPI_USE_XSPI2) && STM32_WSPI_USE_XSPI2
+#if (STM32_XSPI2CLK < HAL_XSPI2_CLK)
+#error "Flash speed must not be greater than XSPI2 Clock"
+#endif
+#if (STM32_XSPI2CLK % HAL_XSPI2_CLK)
+#warning "XSPI2 clock not an integer multiple of flash speed"
+#endif
+#endif
+
+#if defined(STM32_WSPI_USE_XSPI3) && STM32_WSPI_USE_XSPI3
+#if (STM32_XSPI3CLK < HAL_XSPI3_CLK)
+#error "Flash speed must not be greater than XSPI3 Clock"
+#endif
+#if (STM32_XSPI3CLK % HAL_XSPI3_CLK)
+#warning "XSPI3 clock not an integer multiple of flash speed"
+#endif
+#endif
+
+// memory type in XSPI DCR1, matters in octal DTR only (RM0486 28.4.15)
+#if HAL_USE_XSPI && !defined(HAL_XSPI_MTYP)
+#define HAL_XSPI_MTYP STM32_DCR1_MTYP_MACRONIX
+#endif
+
 bool WSPIDevice::is_busy()
 {
-#if HAL_USE_OCTOSPI
+#if HAL_USE_XSPI
+    return (wspi_devices[device_desc.bus].driver->xspi->SR & XSPI_SR_BUSY) != 0U;
+#elif HAL_USE_OCTOSPI
     return (wspi_devices[device_desc.bus].driver->ospi->SR & OCTOSPI_SR_BUSY) != 0U;
 #else
     return (wspi_devices[device_desc.bus].driver->qspi->SR & QUADSPI_SR_BUSY) != 0U;
@@ -100,10 +135,13 @@ bool WSPIDevice::transfer(const uint8_t *send, uint32_t send_len,
     if (!acquire_bus(true)) {
         return false;
     }
+#if !HAL_USE_XSPI
+    // the XSPI driver moves data with the CPU, so needs no DMA bounce buffer
     if (!bus.bouncebuffer_setup(send, send_len, recv, recv_len)) {
         acquire_bus(false);
         return false;
     }
+#endif
     bool ret = true;
     if (send_len == 0 && recv_len == 0) {
         // This is just a command
@@ -119,7 +157,9 @@ bool WSPIDevice::transfer(const uint8_t *send, uint32_t send_len,
         // Can't handle this transaction type
         ret = false;
     }
+#if !HAL_USE_XSPI
     bus.bouncebuffer_finish(send, recv, recv_len);
+#endif
     acquire_bus(false);
     return ret;
 }
@@ -149,6 +189,11 @@ bool WSPIDevice::acquire_bus(bool acquire)
             bus.wspicfg.dcr = STM32_DCR_FSIZE(device_desc.size_pow2) |
                               STM32_DCR_CSHT(device_desc.ncs_clk_delay - 1)   |
                               device_desc.mode;
+#elif HAL_USE_XSPI
+            bus.wspicfg.dcr1 = HAL_XSPI_MTYP |
+                               STM32_DCR1_DEVSIZE(device_desc.size_pow2) |
+                               STM32_DCR1_CSHT(device_desc.ncs_clk_delay - 1) |
+                               device_desc.mode;
 #else
             bus.wspicfg.dcr1 = STM32_DCR1_DEVSIZE(device_desc.size_pow2) |
                               STM32_DCR1_CSHT(device_desc.ncs_clk_delay - 1)   |
