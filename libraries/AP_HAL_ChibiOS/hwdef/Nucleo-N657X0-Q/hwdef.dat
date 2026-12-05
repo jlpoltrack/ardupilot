@@ -7,8 +7,8 @@ APJ_BOARD_ID AP_HW_NUCLEO_N657X0Q
 
 OSCILLATOR_HZ 48000000
 
-# no internal flash; placeholder as on H750 boards
-FLASH_SIZE_KB 128
+# no internal flash: the app slot, its RAM image at 0x34200000 (and the NOR slot) are 2048 KB
+FLASH_SIZE_KB 2048
 FLASH_RESERVE_START_KB 0
 
 # ITCM and DTCM sizes in KB, the rest of FLEXRAM stays system RAM (reset split 64 128,
