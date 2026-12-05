@@ -71,5 +71,5 @@ FPDSCR resets to 0x00040000 (LTPSIZE = 4, no tail predication; PM 6.12.2, 6.12.6
 6. Linker generation for no internal flash, crt0 names, stack alignment (medium).
 7. Build flags, DSP lib, CrashCatcher names (low).
 8. Watchdog and reset reason, DFU entry (low-medium).
-9. MVE (low-medium); the pinned GCC 10 already handles M55.
+9. MVE (low-medium); the pinned GCC 10 already handles M55. Gyro FFT and filter work planned as README Phase 6.
 10. D-cache policy in debug builds (low).
