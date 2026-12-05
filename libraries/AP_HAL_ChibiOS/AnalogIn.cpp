@@ -573,6 +573,9 @@ void AnalogIn::setup_adc(uint8_t index)
 #elif defined(ADC_CFGR_RES_12BITS)
     // use 12 bit resolution
     adcgrpcfg[index].cfgr = ADC_CFGR_CONT | ADC_CFGR_RES_12BITS;
+#elif defined(STM32N6)
+    // 12 bit is the N6 maximum (RM0486 Table 238)
+    adcgrpcfg[index].cfgr = ADC_CFGR1_CONT_ENABLED | ADC_CFGR1_RES_12BITS;
 #else
     // use 12 bit resolution with ADCv1 or ADCv2
     adcgrpcfg[index].sqr1 = ADC_SQR1_NUM_CH(num_grp_channels);
@@ -588,9 +591,14 @@ void AnalogIn::setup_adc(uint8_t index)
     for (uint8_t i=0; i<num_grp_channels; i++) {
         uint8_t chan = get_pin_channel(index, i);
         // setup cycles per sample for the channel
-#if defined(STM32H7)
+#if defined(STM32H7) || defined(STM32N6)
         adcgrpcfg[index].pcsel |= (1<<chan);
+#if defined(STM32N6)
+        // longest sample time, 47us at the 32MHz kernel clock (RM0486 32.6.6)
+        adcgrpcfg[index].smpr[chan/10] |= ADC_SMPR_SMP_1499P5 << (3*(chan%10));
+#else
         adcgrpcfg[index].smpr[chan/10] |= ADC_SMPR_SMP_384P5 << (3*(chan%10));
+#endif
         if (i < 4) {
             adcgrpcfg[index].sqr[0] |= chan << (6*(i+1));
         } else if (i < 9) {
