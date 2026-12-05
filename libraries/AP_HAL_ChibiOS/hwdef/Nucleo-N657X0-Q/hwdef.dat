@@ -33,10 +33,23 @@ PG0 LED_GREEN OUTPUT HIGH
 PG8 LED_BLUE OUTPUT HIGH
 define HAL_GPIO_A_LED_PIN 10
 
+# USB-C CN8: OTG1 with the embedded PHY at full speed, dedicated pins (no pin lines).
+# The TCPP03 protection stays in its EN-low default (PA7 not driven, no UCPD):
+# dead-battery Rd on CC, the host supplies VBUS (docs/stm32n6/nucleo.md)
+USB_OTG1 1
+
 # VCP on ST-LINK
 PE5 USART1_TX USART1
 PE6 USART1_RX USART1
-SERIAL_ORDER USART1
+
+# USB first, the VCP as SERIAL1 at 115200 as before
+SERIAL_ORDER OTG1 USART1
+define DEFAULT_SERIAL1_BAUD 115
+
+# FDCAN1 on Arduino D2 (PD0, RX) and Morpho PH2 (TX). The board has no CAN
+# transceiver: fit one on these pins, or test with the FDCAN internal loopback
+PD0 CAN1_RX CAN1
+PH2 CAN1_TX CAN1
 
 # SPI5 on the Arduino header D13/D12/D11, CS on D10
 PE15 SPI5_SCK SPI5
