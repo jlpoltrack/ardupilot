@@ -375,6 +375,23 @@ void __early_init(void) {
 #endif
 }
 
+#if HAL_USE_HW_RNG && defined(RNG) && defined(STM32N6)
+// RNG configuration C of RM0486 Table 398 (A, the NIST certified one, needs ST AN4230);
+// kernel clock HSIS 64 MHz, the clock the table was validated at, so CLKDIV 0
+#define STM32N6_RNG_CR_CONFIG ((0x0FU << RNG_CR_RNG_CONFIG1_Pos) | (0xDU << RNG_CR_RNG_CONFIG3_Pos))
+#define STM32N6_RNG_HTCR      0x0000AAC7U
+
+static void stm32n6_rng_init(void)
+{
+  RCC->AHB3ENSR = RCC_AHB3ENSR_RNGENS;
+  (void)RCC->AHB3ENR;
+  // configuration bits and HTCR are taken only while CONDRST is set (RM0486 47.7.1, 47.7.5)
+  RNG->CR = RNG_CR_CONDRST | STM32N6_RNG_CR_CONFIG;
+  RNG->HTCR = STM32N6_RNG_HTCR;
+  RNG->CR = STM32N6_RNG_CR_CONFIG | RNG_CR_RNGEN;
+}
+#endif
+
 void __late_init(void) {
   halInit();
   chSysInit();
@@ -383,9 +400,13 @@ void __late_init(void) {
    * Initialize RNG
    */
 #if HAL_USE_HW_RNG && defined(RNG)
+#if defined(STM32N6)
+  stm32n6_rng_init();
+#else
   rccEnableAHB2(RCC_AHB2ENR_RNGEN, 0);
   RNG->CR |= RNG_CR_IE;
   RNG->CR |= RNG_CR_RNGEN;
+#endif
 #endif
 
   stm32_watchdog_save_reason();

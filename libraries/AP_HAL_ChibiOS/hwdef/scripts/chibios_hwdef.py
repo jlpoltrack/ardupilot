@@ -1135,7 +1135,7 @@ class ChibiOSHWDef(hwdef.HWDef):
             defines = {}
         # Signed firmware needs true randomness for key management. The HAL
         # implementation remains unavailable on MCUs with no RNG peripheral.
-        if ((self.mcu_series.startswith("STM32H7") or
+        if ((self.mcu_series.startswith(("STM32H7", "STM32N6")) or
              (self.signed_fw and self.is_normal_fw())) and
                 'HAL_USE_HW_RNG' not in defines.keys()):
             f.write("#define HAL_USE_HW_RNG TRUE\n")
