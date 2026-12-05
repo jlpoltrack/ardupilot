@@ -114,6 +114,16 @@
 #define STM32_FDCANSEL                      STM32_FDCANSEL_IC19
 
 /*
+ * XSPI2 (boot NOR on port 2, XSPIM in its direct-mode default): kernel clock
+ * IC3 = PLL1 / 24 = 50MHz, 1-line SDR without the HSLV_VDDIO3 fuse.
+ */
+#define STM32_IC3_DIV                       24
+#define STM32_XSPI2SEL                      STM32_XSPISEL_IC3
+#if defined(STM32_WSPI_USE_XSPI2) && STM32_WSPI_USE_XSPI2 && defined(HAL_XSPI2_CLK)
+#define STM32_WSPI_XSPI2_PRESCALER_VALUE    (STM32_XSPI2CLK / HAL_XSPI2_CLK)
+#endif
+
+/*
  * Memory settings, AXISRAM3..6 are off after reset and hold the RAM image.
  */
 #define STM32_AXISRAM3_ENABLED              TRUE
@@ -194,6 +204,10 @@
 #define STM32_IRQ_UART9_PRIORITY            12
 #define STM32_IRQ_USART10_PRIORITY          12
 #define STM32_IRQ_LPUART1_PRIORITY          12
+
+#define STM32_WSPI_XSPI1_IRQ_PRIORITY       10
+#define STM32_WSPI_XSPI2_IRQ_PRIORITY       10
+#define STM32_WSPI_XSPI3_IRQ_PRIORITY       10
 
 /*
  * DMA driver system settings.

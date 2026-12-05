@@ -113,6 +113,11 @@ mcu = {
     # Tools/scripts/stm32n6_devboot_load.sh (dev boot) powers them before the load
     'RAM_IMAGE': (0x34200000, 2048),
     'LINKER_CONFIG': 'common_n657_ram.ld',
+
+    # external NOR on XSPI2 (port 2, the boot ROM's flash): memory-mapped window (RM0486 2.3.2),
+    # and 4-byte address commands reach the Nucleo's 64 MB MX25UM51245G
+    'EXT_FLASH_BASE': 0x70000000,
+    'EXT_FLASH_MAX_MB': 64,
 }
 
 # ports A-H and N-Q, pins present on the VFBGA264 package (165 GPIOs)

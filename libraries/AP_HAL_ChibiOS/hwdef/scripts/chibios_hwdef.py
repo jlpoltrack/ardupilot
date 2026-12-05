@@ -30,7 +30,8 @@ class ChibiOSHWDef(hwdef.HWDef):
     # output variables for each pin
     f4f7_vtypes = ['MODER', 'OTYPER', 'OSPEEDR', 'PUPDR', 'ODR', 'AFRL', 'AFRH']
     f1_vtypes = ['CRL', 'CRH', 'ODR']
-    af_labels = ['USART', 'UART', 'SPI', 'I2C', 'SDIO', 'SDMMC', 'OTG', 'JT', 'TIM', 'CAN', 'QUADSPI', 'OCTOSPI', 'ETH', 'MCO']
+    af_labels = ['USART', 'UART', 'SPI', 'I2C', 'SDIO', 'SDMMC', 'OTG', 'JT', 'TIM', 'CAN', 'QUADSPI', 'OCTOSPI', 'ETH', 'MCO',
+                 'XSPIM']
     # for the callers which only want to know whether a label names an
     # alternative function, not which one:
     af_label_prefixes = tuple(af_labels)
@@ -40,7 +41,7 @@ class ChibiOSHWDef(hwdef.HWDef):
     VALID_PIN_TYPE_RE = re.compile(
         r'INPUT|OUTPUT|TIM\d+|USART\d+|UART\d+|ADC\d+|'
         r'SPI\d+|OTG\d+|SWD|CAN\d?|I2C\d+|CS|'
-        r'SDMMC\d+|SDIO|QUADSPI\d|OCTOSPI\d|ETH\d|RCC'
+        r'SDMMC\d+|SDIO|QUADSPI\d|OCTOSPI\d|XSPI\d|ETH\d|RCC'
     )
 
     # the peripheral number in a pin's type must match the one in its
@@ -737,6 +738,13 @@ class ChibiOSHWDef(hwdef.HWDef):
             return None
         return lib.mcu[name]
 
+    def get_ext_flash_base(self):
+        '''memory-mapped address of the external flash: the MCU file's EXT_FLASH_BASE, else 0x90000000'''
+        base = self.get_mcu_config('EXT_FLASH_BASE')
+        if base is None:
+            return 0x90000000
+        return base
+
     def mcu_uses_I2Cv4(self):
         '''return True if this MCU uses the ChibiOS I2Cv4 LLD driver, which
         uses a single DMA channel per I2C peripheral (shared between TX and
@@ -1259,7 +1267,7 @@ class ChibiOSHWDef(hwdef.HWDef):
         if self.is_bootloader_fw():
             if self.env_vars['EXT_FLASH_SIZE_MB'] and not self.env_vars['INT_FLASH_PRIMARY']:
                 f.write('\n// location of loaded firmware in external flash\n')
-                f.write('#define APP_START_ADDRESS 0x%08x\n' % (0x90000000 + self.get_config(
+                f.write('#define APP_START_ADDRESS 0x%08x\n' % (self.get_ext_flash_base() + self.get_config(
                     'EXT_FLASH_RESERVE_START_KB', default=0, type=int)*1024))
                 f.write('#define BOOT_FROM_EXT_FLASH 1\n')
             f.write('#define FLASH_BOOTLOADER_LOAD_KB %u\n' % self.get_config('FLASH_BOOTLOADER_LOAD_KB', type=int))
@@ -1516,7 +1524,7 @@ class ChibiOSHWDef(hwdef.HWDef):
         instruction_ram = self.get_mcu_config('INSTRUCTION_RAM', False)
 
         flash_base = 0x08000000 + flash_reserve_start * 1024
-        ext_flash_base = 0x90000000 + ext_flash_reserve_start * 1024
+        ext_flash_base = self.get_ext_flash_base() + ext_flash_reserve_start * 1024
         if instruction_ram is not None:
             instruction_ram_base = instruction_ram[0]
             instruction_ram_length = instruction_ram[1]
@@ -1552,8 +1560,11 @@ class ChibiOSHWDef(hwdef.HWDef):
         f = open(fname, 'w')
         ram0_start = ram_map[0][0]
         ram0_len = ram_map[0][1] * 1024
-        if ext_flash_size > 32:
-            self.error("We only support 24bit addressing over external flash")
+        ext_flash_max_mb = self.get_mcu_config('EXT_FLASH_MAX_MB', False)
+        if ext_flash_max_mb is None:
+            ext_flash_max_mb = 32
+        if ext_flash_size > ext_flash_max_mb:
+            self.error("External flash larger than %u MB not supported on this MCU" % ext_flash_max_mb)
 
         ram_reserve_start, ram0_start_address = self.get_ram_reserve_start()
         if ram_reserve_start > 0 and ram0_start_address == ram0_start:
@@ -1748,10 +1759,12 @@ INCLUDE common.ld
             speed = dev[3]
             size_pow2 = dev[4]
             ncs_clk_delay = dev[5]
-            if not bus.startswith('QUADSPI') and not bus.startswith('OCTOSPI') or bus not in self.wspi_list:
-                self.error("Bad QUADSPI/OCTOSPI bus in QSPIDEV line %s" % dev)
+            if not bus.startswith(self.wspi_bus_prefixes) or bus not in self.wspi_list:
+                self.error("Bad QUADSPI/OCTOSPI/XSPI bus in QSPIDEV line %s" % dev)
             if mode not in ['MODE1', 'MODE3']:
                 self.error("Bad MODE in WSPIDEV line %s" % dev)
+            if bus.startswith('XSPI') and mode != 'MODE1':
+                self.error("XSPI has no clock mode 3 in WSPIDEV line %s" % dev)
             if not speed.endswith('*MHZ') and not speed.endswith('*KHZ'):
                 self.error("Bad speed value %s in WSPIDEV line %s" % (speed, dev))
 
@@ -1761,21 +1774,39 @@ INCLUDE common.ld
                 % (devidx, name, self.wspi_list.index(bus), mode, speed, int(size_pow2), int(ncs_clk_delay)))
             devlist.append('HAL_WSPI_DEVICE%u' % devidx)
         self.write_device_table(f, "wspi devices", "HAL_WSPI_DEVICE_LIST", devlist)
+        # each device's own bus and speed
+        clk_prefix = {'QUADSPI': 'QSPI', 'OCTOSPI': 'OSPI', 'XSPI': 'XSPI'}
         for dev in self.wspidev:
             f.write("#define HAL_HAS_WSPI_%s 1\n" % dev[0].upper().replace("-", "_"))
-            if dev[1].startswith('QUADSPI'):
-                f.write("#define HAL_QSPI%d_CLK (%s)" % (int(bus[7:]), speed))
-            else:
-                f.write("#define HAL_OSPI%d_CLK (%s)" % (int(bus[7:]), speed))
-        f.write("\n")
+            (bus_type, bus_num) = self.wspi_bus_split(dev[1])
+            f.write("#define HAL_%s%d_CLK (%s)\n" % (clk_prefix[bus_type], bus_num, dev[3]))
+
+    # WSPI bus types: QUADSPIn and OCTOSPIn (H7, L4, G4), XSPIn (N6)
+    wspi_bus_prefixes = ('QUADSPI', 'OCTOSPI', 'XSPI')
+
+    def wspi_bus_split(self, bus):
+        '''return (type, number) of a WSPI bus name such as QUADSPI1 or XSPI2'''
+        m = re.match(r'(QUADSPI|OCTOSPI|XSPI)(\d+)$', bus)
+        if m is None:
+            self.error("Bad WSPI bus %s" % bus)
+        return (m.group(1), int(m.group(2)))
+
+    def check_XSPI_pins(self):
+        '''XSPIM port n pins belong to XSPIn: the XSPIM is left in direct mode (RM0486 29.4.3)'''
+        for label, p in self.bylabel.items():
+            m = re.match(r'XSPIM_P(\d)_', label)
+            if m is not None and p.type != 'XSPI%s' % m.group(1):
+                self.error("%s %s needs type XSPI%s (XSPIM direct mode)" % (p.portpin, label, m.group(1)))
 
     def write_WSPI_config(self, f):
         '''write SPI config defines'''
         # only the bootloader must run the hal lld (and QSPI clock) otherwise it is not possible to
-        # bootstrap into external flash
+        # bootstrap into external flash. Not for XSPI (N6): the app runs from RAM and owns the XSPI.
         for t in list(self.bytype.keys()) + list(self.alttype.keys()):
             if (t.startswith('QUADSPI') or t.startswith('OCTOSPI')) and not self.is_bootloader_fw():
                 f.write('#define HAL_XIP_ENABLED TRUE\n')
+
+        self.check_XSPI_pins()
 
         if len(self.wspidev) == 0:
             # nothing else to do
@@ -1783,16 +1814,21 @@ INCLUDE common.ld
 
         for t in list(self.bytype.keys()) + list(self.alttype.keys()):
             self.progress(t)
-            if t.startswith('QUADSPI') or t.startswith('OCTOSPI'):
+            if t.startswith(self.wspi_bus_prefixes) and t not in self.wspi_list:
                 self.wspi_list.append(t)
 
-        wspi_list = sorted(self.wspi_list)
+        # device bus indexes below are positions in this sorted list
+        self.wspi_list.sort()
+        wspi_list = self.wspi_list
         if len(wspi_list) == 0:
             return
         f.write('#define HAL_USE_WSPI TRUE\n')
+        if not self.is_bootloader_fw():
+            # an application with a flash device links AP_FlashIface
+            self.env_vars['WITH_FLASHIFACE'] = 1
         devlist = []
         for dev in wspi_list:
-            n = int(dev[7:])
+            n = self.wspi_bus_split(dev)[1]
             devlist.append('HAL_WSPI%u_CONFIG' % n)
             f.write(
                 '#define HAL_WSPI%u_CONFIG { &WSPID%u, %u}\n'
@@ -2649,6 +2685,8 @@ Please run: Tools/scripts/build_bootloaders.py %s
                 f.write('#define STM32_WSPI_USE_%s                 TRUE\n' % type)
             if type.startswith('OCTOSPI'):
                 f.write('#define STM32_WSPI_USE_%s                 TRUE\n' % type)
+            if type.startswith('XSPI'):
+                f.write('#define STM32_WSPI_USE_%s                    TRUE\n' % type)
 
     def get_dma_exclude(self, periph_list):
         '''return list of DMA devices to exclude from DMA'''
@@ -3110,6 +3148,8 @@ Please run: Tools/scripts/build_bootloaders.py %s
         elif a[0] == 'QSPIDEV':
             self.wspidev.append(a[1:])
         elif a[0] == 'OSPIDEV':
+            self.wspidev.append(a[1:])
+        elif a[0] == 'XSPIDEV':
             self.wspidev.append(a[1:])
         elif a[0] == 'DATAFLASH':
             self.dataflash_list.append(a[1:])
