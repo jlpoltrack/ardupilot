@@ -171,6 +171,15 @@ for board in board_list:
     print("Created %s" % bl_file)
     shutil.copy('build/%s/bootloader/AP_Bootloader' % board, elf_file)
     print("Created %s" % elf_file)
+    with open(bl_file, 'rb') as f:
+        # STM32N6: the .bin carries the boot ROM's header (FSBL image for NOR offset 0, not internal flash)
+        fsbl_image = f.read(4) == b'STM2'
+    if fsbl_image:
+        if args.signing_key is not None:
+            # signing patches the image after the header and its checksum were written
+            print("Signing is not supported for FSBL image %s" % bl_file)
+            failed_boards.add(board)
+        continue
     if args.signing_key is not None:
         print("Signing bootloader with %s" % ", ".join(args.signing_key))
         if not run_program(["./Tools/scripts/signing/make_secure_bl.py", *additional_args, bl_file] + args.signing_key):
