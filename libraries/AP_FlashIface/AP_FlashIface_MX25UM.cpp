@@ -30,6 +30,7 @@ extern const AP_HAL::HAL& hal;
 // fault_program() needs the ChibiOS XSPI polled transfer
 #if CONFIG_HAL_BOARD == HAL_BOARD_CHIBIOS && HAL_USE_XSPI && !defined(HAL_BOOTLOADER_BUILD)
 #include <AP_HAL_ChibiOS/WSPIDevice.h>
+#include <AP_HAL_ChibiOS/hwdef/common/watchdog.h>
 #define MX25UM_FAULT_PROGRAM 1
 #else
 #define MX25UM_FAULT_PROGRAM 0
@@ -102,6 +103,7 @@ bool AP_FlashIface_MX25UM::init()
     LOCK_BUS();
     _erase_pending = false;
     _erase_failed = false;
+    _erase_result = &_erase_failed;
     _fault_mode = false;
 
     // software reset: back to a known state, aborting any program or erase a reset left running
@@ -203,7 +205,7 @@ bool AP_FlashIface_MX25UM::write_enable()
     return command(CMD_WREN) && read_reg(CMD_RDSR, sr) && (sr & SR_WEL);
 }
 
-// read WIP; when a pending erase has finished, record its E_FAIL
+// read WIP; when a pending erase has finished, record its E_FAIL for whoever started it
 bool AP_FlashIface_MX25UM::check_busy(bool &busy)
 {
     uint8_t sr;
@@ -216,7 +218,7 @@ bool AP_FlashIface_MX25UM::check_busy(bool &busy)
         if (!read_reg(CMD_RDSCUR, scur)) {
             return false;
         }
-        _erase_failed = (scur & SCUR_E_FAIL) != 0;
+        *_erase_result = (scur & SCUR_E_FAIL) != 0;
         _erase_pending = false;
     }
     return true;
@@ -224,9 +226,15 @@ bool AP_FlashIface_MX25UM::check_busy(bool &busy)
 
 bool AP_FlashIface_MX25UM::wait_ready(uint32_t timeout_us, uint32_t poll_us)
 {
+#if MX25UM_FAULT_PROGRAM
     if (_fault_mode) {
-        // no clock or sleeping in a fault handler: count status reads instead, each over 0.3us
-        for (uint32_t i = 0; i < timeout_us; i++) {
+        // no OS clock in a fault handler: CPU cycles (CYCCNT, started by ChibiOS port_init).
+        // Pat the watchdog: a storage block erase may still run for up to 2 s.
+        const uint64_t limit = uint64_t(timeout_us) * (STM32_SYS_CK / 1000000U);
+        uint64_t elapsed = 0;
+        uint32_t last = DWT->CYCCNT;
+        while (true) {
+            stm32_watchdog_pat();
             bool busy;
             if (!check_busy(busy)) {
                 return false;
@@ -234,9 +242,15 @@ bool AP_FlashIface_MX25UM::wait_ready(uint32_t timeout_us, uint32_t poll_us)
             if (!busy) {
                 return true;
             }
+            const uint32_t now = DWT->CYCCNT;
+            elapsed += now - last;
+            last = now;
+            if (elapsed > limit) {
+                return false;
+            }
         }
-        return false;
     }
+#endif
     const uint32_t start_us = AP_HAL::micros();
     while (true) {
         bool busy;
@@ -394,6 +408,18 @@ bool AP_FlashIface_MX25UM::start_sector_erase(uint32_t sector, uint32_t &delay_m
 bool AP_FlashIface_MX25UM::start_erase_offset(uint32_t offset, uint32_t size, uint32_t &erasing,
                                               uint32_t &delay_ms, uint32_t &timeout_ms)
 {
+    return start_erase(offset, size, erasing, delay_ms, timeout_ms, _erase_failed);
+}
+
+bool AP_FlashIface_MX25UM::start_erase_offset(uint32_t offset, uint32_t size, uint32_t &erasing, bool &failed)
+{
+    uint32_t delay_ms, timeout_ms;
+    return start_erase(offset, size, erasing, delay_ms, timeout_ms, failed);
+}
+
+bool AP_FlashIface_MX25UM::start_erase(uint32_t offset, uint32_t size, uint32_t &erasing,
+                                       uint32_t &delay_ms, uint32_t &timeout_ms, bool &failed)
+{
     erasing = 0;
     if (!_dev || offset >= FLASH_SIZE) {
         return false;
@@ -423,7 +449,8 @@ bool AP_FlashIface_MX25UM::start_erase_offset(uint32_t offset, uint32_t size, ui
         return false;
     }
     _erase_pending = true;
-    _erase_failed = false;
+    _erase_result = &failed;
+    failed = false;
     erasing = len;
     return true;
 }

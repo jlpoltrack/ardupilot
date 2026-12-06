@@ -71,6 +71,10 @@ public:
     bool start_erase_offset(uint32_t offset, uint32_t size, uint32_t &erasing,
                             uint32_t &delay_ms, uint32_t &timeout_ms) override;
 
+    // as above for a second user of the flash (crash dumps): E_FAIL goes to failed, which
+    // must outlive the erase, and leaves last_erase_failed() alone
+    bool start_erase_offset(uint32_t offset, uint32_t size, uint32_t &erasing, bool &failed);
+
     // false also if the last erase reported E_FAIL
     bool verify_sector_erase(uint32_t sector) override;
 
@@ -87,7 +91,7 @@ public:
         return false;
     }
 
-    // true if the security register reported E_FAIL when the last erase finished
+    // true if E_FAIL was set when the last start_erase_offset/start_sector_erase erase finished
     bool last_erase_failed() const
     {
         return _erase_failed;
@@ -116,9 +120,12 @@ private:
     void sleep_us(uint32_t us);
     bool transfer(const uint8_t *send, uint32_t send_len, uint8_t *recv, uint32_t recv_len);
     bool program_unlocked(uint32_t offset, const uint8_t *data, uint32_t size);
+    bool start_erase(uint32_t offset, uint32_t size, uint32_t &erasing,
+                     uint32_t &delay_ms, uint32_t &timeout_ms, bool &failed);
 
     AP_HAL::OwnPtr<AP_HAL::WSPIDevice> _dev;
     bool _erase_pending;
     bool _erase_failed;
+    bool *_erase_result;    // where the pending erase's E_FAIL goes
     bool _fault_mode;
 };
