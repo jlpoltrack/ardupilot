@@ -323,8 +323,10 @@ static void stm32n6_xspi_handover(void)
     if ((XSPI1->SR & XSPI_SR_BUSY) != 0U) {
       __DSB();
       XSPI1->CR |= XSPI_CR_ABORT;
-      // no timer yet: bounded by a count, a few ms at the ROM's clocks
-      for (uint32_t i = 0; i < 1000000U && (XSPI1->CR & XSPI_CR_ABORT) != 0U; i++) {
+      // ABORT and BUSY clear when the abort completes (RM0486 28.4.20); EN must not clear before.
+      // No timer yet: bounded by a count, a few ms at the ROM's clocks
+      for (uint32_t i = 0; i < 1000000U &&
+           ((XSPI1->CR & XSPI_CR_ABORT) != 0U || (XSPI1->SR & XSPI_SR_BUSY) != 0U); i++) {
       }
     }
     XSPI1->CR = 0U;
