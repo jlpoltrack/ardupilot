@@ -220,7 +220,8 @@
 /*
  * ADC driver system settings (ChibiOS STM32N6xx/hal_adc_lld.c). ADC1 is used
  * when hwdef.h has analog pins; ADC2 would mean dual mode, not supported.
- * TODO(N6): MCU temperature (DTS) and VREFINT monitoring.
+ * MCU monitoring adds VREFINT (ADC1 channel 17) as the last ADC1 channel;
+ * the temperature comes from the DTS (AnalogIn.cpp).
  */
 #ifndef STM32_ADC_USE_ADC1
 #if defined(HAL_ANALOG_PINS)

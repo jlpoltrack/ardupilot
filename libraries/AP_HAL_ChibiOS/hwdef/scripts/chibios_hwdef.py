@@ -2474,7 +2474,8 @@ INCLUDE common.ld
         # If MCU monitoring is enabled add pins (from H7 reference manual)
         defines = self.get_mcu_config('DEFINES', False)
         mcu_monitoring = defines and defines.get('HAL_WITH_MCU_MONITORING') == '1'
-        if mcu_monitoring:
+        mcu_monitoring_n6 = mcu_monitoring and self.mcu_series.startswith('STM32N6')
+        if mcu_monitoring and not mcu_monitoring_n6:
             # VBAT4
             adc_chans[2].append((17, 252, "1", "H7 Internal VBAT4", ""))
             analogset.add(252)
@@ -2518,6 +2519,15 @@ INCLUDE common.ld
         # sort by ADC channel
         for index in range(3):
             adc_chans[index] = sorted(adc_chans[index])
+
+        if mcu_monitoring_n6:
+            # STM32N6 VREFINT is ADC1 VINP[17] (RM0486 Table 241); last, where AnalogIn reads it
+            if 254 in analogset:
+                self.error("Duplicate analog pin 254 (VREFINT)")
+            if len(adc_chans[1]) > 0:
+                self.error("STM32N6 MCU monitoring needs ADC1 alone, not dual mode")
+            adc_chans[0].append((17, 254, "1", "N6 Internal VREFINT", ""))
+            analogset.add(254)
 
         if len(adc_chans[1]) > 0:
             # ensure ADC1 and ADC2 are of same size

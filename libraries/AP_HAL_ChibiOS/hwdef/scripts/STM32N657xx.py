@@ -115,6 +115,8 @@ mcu = {
         'PORT_USE_FPU_FAST_SWITCHING': '1',
         'PORT_MPU_INITIALIZE': 'FALSE',
         'PORT_ENABLE_THREAD_PSPLIM': 'FALSE',
+        # MCU temperature (DTS) and VREF+ (VREFINT on ADC1), AnalogIn.cpp
+        'HAL_WITH_MCU_MONITORING': '1',
     },
 
     # RAM image (address, size-kb): AXISRAM3-7, off at reset; the bootloader (flash boot) or
