@@ -17,12 +17,7 @@ public:
     void loop() override;
 
 private:
-#if AP_FLASHSTORAGE_TYPE == AP_FLASHSTORAGE_TYPE_H7
-    // 32-byte records need room for two copies of storage: the STM32N6 NOR's 64 KB block
-    static const uint32_t flash_sector_size = 64U * 1024U;
-#else
     static const uint32_t flash_sector_size = 32U * 1024U;
-#endif
 
     uint8_t mem_buffer[AP_FlashStorage::storage_size];
     uint8_t mem_mirror[AP_FlashStorage::storage_size];
@@ -44,14 +39,6 @@ private:
 
     // write to storage and mem_mirror
     void write(uint16_t offset, const uint8_t *data, uint16_t length);
-
-#if AP_FLASHSTORAGE_TYPE == AP_FLASHSTORAGE_TYPE_H7
-    // known defect, not tested: a record for the last, partial 30-byte block fails load_sector
-    // (out of range) and init() then erases all storage
-    static const uint16_t test_size = (AP_FlashStorage::storage_size / 30) * 30;
-#else
-    static const uint16_t test_size = AP_FlashStorage::storage_size;
-#endif
 
     bool erase_ok;
 };
@@ -183,9 +170,9 @@ void FlashTest::loop(void)
 
     // fill with 10k random writes
     for (uint32_t i=0; i<5000000; i++) {
-        uint16_t ofs = get_random16() % test_size;
+        uint16_t ofs = get_random16() % sizeof(mem_buffer);
         uint16_t length = get_random16() & 0x1F;
-        length = MIN(length, test_size - ofs);
+        length = MIN(length, sizeof(mem_buffer) - ofs);
         uint8_t data[length];
         for (uint8_t j=0; j<length; j++) {
             data[j] = get_random16() & 0xFF;

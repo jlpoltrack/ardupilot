@@ -217,7 +217,10 @@ bool AP_FlashStorage::write(uint16_t offset, uint16_t length)
         uint16_t block_ofs = blk.header.block_num*block_size;
         uint16_t block_nbytes = (blk.header.num_blocks_minus_one+1)*block_size;
 
-        memcpy(blk.data, &mem_buffer[block_ofs], block_nbytes);
+        // the last block can extend past the end of storage when storage_size is not a
+        // multiple of block_size: copy only what exists, pad with zeros
+        memset(blk.data, 0, sizeof(blk.data));
+        memcpy(blk.data, &mem_buffer[block_ofs], MIN(block_nbytes, storage_size - block_ofs));
 
 #if AP_FLASHSTORAGE_TYPE == AP_FLASHSTORAGE_TYPE_F4
         if (!flash_write(current_sector, write_offset, (uint8_t*)&blk.header, sizeof(blk.header))) {
@@ -298,11 +301,12 @@ bool AP_FlashStorage::load_sector(uint8_t sector)
         case BLOCK_STATE_VALID: {
             uint16_t block_nbytes = (header.num_blocks_minus_one+1)*block_size;
             uint16_t block_ofs = header.block_num*block_size;
-            if (block_ofs + block_nbytes > storage_size) {
+            if (block_ofs >= storage_size) {
                 // the data is invalid (out of range)
                 return false;
             }
-            if (!flash_read(sector, ofs+sizeof(header), &mem_buffer[block_ofs], block_nbytes)) {
+            // the last block may extend past the end of storage: load only what exists
+            if (!flash_read(sector, ofs+sizeof(header), &mem_buffer[block_ofs], MIN(block_nbytes, storage_size - block_ofs))) {
                 return false;
             }
             //debug("read at %u for %u\n", block_ofs, block_nbytes);
