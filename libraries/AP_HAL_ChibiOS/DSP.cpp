@@ -107,7 +107,7 @@ DSP::FFTWindowStateARM::FFTWindowStateARM(uint16_t window_size, uint16_t sample_
     case 256:
         arm_rfft_256_fast_init_f32(&_fft_instance);
         break;
-#if defined(STM32H7)
+#if defined(STM32H7) || defined(STM32N6)
 // Don't pull in the larger FFT tables unless we have to
     case 512:
         arm_rfft_512_fast_init_f32(&_fft_instance);
