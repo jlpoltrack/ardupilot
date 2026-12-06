@@ -27,6 +27,14 @@
 extern const AP_HAL::HAL& hal;
 #endif
 
+// fault_program() needs the ChibiOS XSPI polled transfer
+#if CONFIG_HAL_BOARD == HAL_BOARD_CHIBIOS && HAL_USE_XSPI && !defined(HAL_BOOTLOADER_BUILD)
+#include <AP_HAL_ChibiOS/WSPIDevice.h>
+#define MX25UM_FAULT_PROGRAM 1
+#else
+#define MX25UM_FAULT_PROGRAM 0
+#endif
+
 // 1-line SPI commands, 4-byte address variants
 #define CMD_WREN            0x06
 #define CMD_WRDI            0x04
@@ -94,6 +102,7 @@ bool AP_FlashIface_MX25UM::init()
     LOCK_BUS();
     _erase_pending = false;
     _erase_failed = false;
+    _fault_mode = false;
 
     // software reset: back to a known state, aborting any program or erase a reset left running
     if (!command(CMD_RSTEN) || !command(CMD_RST)) {
@@ -123,6 +132,16 @@ bool AP_FlashIface_MX25UM::init()
     return true;
 }
 
+bool AP_FlashIface_MX25UM::transfer(const uint8_t *send, uint32_t send_len, uint8_t *recv, uint32_t recv_len)
+{
+#if MX25UM_FAULT_PROGRAM
+    if (_fault_mode) {
+        return static_cast<ChibiOS::WSPIDevice *>(_dev.get())->transfer_polled(send, send_len, recv, recv_len);
+    }
+#endif
+    return _dev->transfer(send, send_len, recv, recv_len);
+}
+
 // instruction only
 bool AP_FlashIface_MX25UM::command(uint8_t ins)
 {
@@ -133,7 +152,7 @@ bool AP_FlashIface_MX25UM::command(uint8_t ins)
     cmd.alt = 0;
     cmd.dummy = 0;
     _dev->set_cmd_header(cmd);
-    return _dev->transfer(nullptr, 0, nullptr, 0);
+    return transfer(nullptr, 0, nullptr, 0);
 }
 
 // instruction and 4-byte address, no data
@@ -148,7 +167,7 @@ bool AP_FlashIface_MX25UM::command_addr(uint8_t ins, uint32_t address)
     cmd.alt = 0;
     cmd.dummy = 0;
     _dev->set_cmd_header(cmd);
-    return _dev->transfer(nullptr, 0, nullptr, 0);
+    return transfer(nullptr, 0, nullptr, 0);
 }
 
 bool AP_FlashIface_MX25UM::read_reg(uint8_t ins, uint8_t &value)
@@ -161,7 +180,7 @@ bool AP_FlashIface_MX25UM::read_reg(uint8_t ins, uint8_t &value)
     cmd.alt = 0;
     cmd.dummy = 0;
     _dev->set_cmd_header(cmd);
-    return _dev->transfer(nullptr, 0, &value, 1);
+    return transfer(nullptr, 0, &value, 1);
 }
 
 bool AP_FlashIface_MX25UM::read_id(uint8_t id[3])
@@ -174,7 +193,7 @@ bool AP_FlashIface_MX25UM::read_id(uint8_t id[3])
     cmd.alt = 0;
     cmd.dummy = 0;
     _dev->set_cmd_header(cmd);
-    return _dev->transfer(nullptr, 0, id, 3);
+    return transfer(nullptr, 0, id, 3);
 }
 
 // WREN, then confirm WEL: program and erase are ignored without it
@@ -205,6 +224,19 @@ bool AP_FlashIface_MX25UM::check_busy(bool &busy)
 
 bool AP_FlashIface_MX25UM::wait_ready(uint32_t timeout_us, uint32_t poll_us)
 {
+    if (_fault_mode) {
+        // no clock or sleeping in a fault handler: count status reads instead, each over 0.3us
+        for (uint32_t i = 0; i < timeout_us; i++) {
+            bool busy;
+            if (!check_busy(busy)) {
+                return false;
+            }
+            if (!busy) {
+                return true;
+            }
+        }
+        return false;
+    }
     const uint32_t start_us = AP_HAL::micros();
     while (true) {
         bool busy;
@@ -243,7 +275,7 @@ bool AP_FlashIface_MX25UM::read(uint32_t offset, uint8_t *data, uint32_t size)
         cmd.alt = 0;
         cmd.dummy = 0;
         _dev->set_cmd_header(cmd);
-        if (!_dev->transfer(nullptr, 0, data, n)) {
+        if (!transfer(nullptr, 0, data, n)) {
             return false;
         }
         offset += n;
@@ -272,7 +304,7 @@ bool AP_FlashIface_MX25UM::read_cr2(uint32_t address, uint8_t &value)
     cmd.alt = 0;
     cmd.dummy = 0;
     _dev->set_cmd_header(cmd);
-    return _dev->transfer(nullptr, 0, &value, 1);
+    return transfer(nullptr, 0, &value, 1);
 }
 
 bool AP_FlashIface_MX25UM::start_program_page(uint32_t page, const uint8_t *data,
@@ -297,6 +329,31 @@ bool AP_FlashIface_MX25UM::start_program_offset(uint32_t offset, const uint8_t* 
     size = MIN(size, PAGE_SIZE - (offset % PAGE_SIZE));
 
     LOCK_BUS();
+    if (!program_unlocked(offset, data, size)) {
+        return false;
+    }
+    programming = size;
+    delay_us = 0;
+    timeout_us = PROGRAM_TIMEOUT_US;
+    return true;
+}
+
+bool AP_FlashIface_MX25UM::fault_program(uint32_t offset, const uint8_t *data, uint32_t size)
+{
+#if MX25UM_FAULT_PROGRAM
+    if (!_dev || size == 0 || offset >= FLASH_SIZE || size > PAGE_SIZE - (offset % PAGE_SIZE)) {
+        return false;
+    }
+    _fault_mode = true;
+    return program_unlocked(offset, data, size);
+#else
+    return false;
+#endif
+}
+
+// page program within one page, with the bus held (or from a fault handler)
+bool AP_FlashIface_MX25UM::program_unlocked(uint32_t offset, const uint8_t *data, uint32_t size)
+{
     if (!wait_ready(BLOCK_ERASE_TIMEOUT_MS * 1000U, 1000) || !write_enable()) {
         return false;
     }
@@ -310,19 +367,13 @@ bool AP_FlashIface_MX25UM::start_program_offset(uint32_t offset, const uint8_t* 
     cmd.alt = 0;
     cmd.dummy = 0;
     _dev->set_cmd_header(cmd);
-    if (!_dev->transfer(data, size, nullptr, 0)) {
+    if (!transfer(data, size, nullptr, 0)) {
         command(CMD_WRDI);
         return false;
     }
     // the flash ignores a refused program silently, only P_FAIL tells
     uint8_t scur;
-    if (!wait_ready(PROGRAM_TIMEOUT_US, 20) || !read_reg(CMD_RDSCUR, scur) || (scur & SCUR_P_FAIL)) {
-        return false;
-    }
-    programming = size;
-    delay_us = 0;
-    timeout_us = PROGRAM_TIMEOUT_US;
-    return true;
+    return wait_ready(PROGRAM_TIMEOUT_US, 20) && read_reg(CMD_RDSCUR, scur) && !(scur & SCUR_P_FAIL);
 }
 
 bool AP_FlashIface_MX25UM::start_mass_erase(uint32_t &delay_ms, uint32_t &timeout_ms)

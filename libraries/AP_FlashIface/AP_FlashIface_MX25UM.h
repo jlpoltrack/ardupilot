@@ -96,6 +96,10 @@ public:
     // read a configuration register 2 byte (RDCR2), e.g. 0x40000000 holds DEFSOPI#/DEFDOPI#
     bool read_cr2(uint32_t address, uint8_t &value);
 
+    // program within one page from a fault handler: polled transfers, no bus lock or sleeping.
+    // For crash dumps; the interface stays in this mode until reset.
+    bool fault_program(uint32_t offset, const uint8_t *data, uint32_t size);
+
     static constexpr uint32_t FLASH_SIZE = 64UL * 1024 * 1024;
     static constexpr uint32_t PAGE_SIZE = 256;
     static constexpr uint32_t SECTOR_4K_SIZE = 4096;
@@ -110,8 +114,11 @@ private:
     bool check_busy(bool &busy);
     bool wait_ready(uint32_t timeout_us, uint32_t poll_us);
     void sleep_us(uint32_t us);
+    bool transfer(const uint8_t *send, uint32_t send_len, uint8_t *recv, uint32_t recv_len);
+    bool program_unlocked(uint32_t offset, const uint8_t *data, uint32_t size);
 
     AP_HAL::OwnPtr<AP_HAL::WSPIDevice> _dev;
     bool _erase_pending;
     bool _erase_failed;
+    bool _fault_mode;
 };
