@@ -54,7 +54,7 @@ Every result is from builds; nothing has run on a board yet (the Nucleo was not 
   - J5 done (builds only): the boot flow, below and boot.md (Boot flow); its board proof is in hardware-checks.md (Phase 4, boot flow) and is the first thing to run on the Nucleo. Review fixes (2026-12-05): ES_28 puts RTCSEL to LSI (0x2) with LSI running instead of 0; interrupts off before the jump turns off the APB clocks (TIM2 tick); `uploader.py` waits 70 s for the Nucleo's erase; the XSPI1 abort waits for BUSY = 0; `--boot-delay` unsupported (boot.md).
   - J6 done (builds only): parameter storage in the NOR, below and boot.md (Parameter storage in the NOR); board proof in hardware-checks.md (Phase 4, J6), to run after the J5 list.
   - J6 review fixes (2026-12-05): the `AP_FlashStorage` last-block defect fixed (upstream candidate), 32 KB storage in four NOR blocks (owner), at most three storage re-inits per boot (boot.md, Parameter storage in the NOR).
-- **Next** (from Later, in the owner's order): Ethernet, then Phase 6 Helium; USB high speed and the other Later items where they fit.
+- **Next** (owner's order, 2026-12-05): (1) gyro FFT on the M55 (CMSIS-DSP for Cortex-M55 with Helium; the N6 has no FFT today, `HAL_GYROFFT_ENABLED 0`); (2) `@SYS/flash.bin` reading 0x08000000; (3) I2C ES_8 BERR; (4) MCU temperature/VREFINT; (5) Ethernet, if a use for it comes up; (6) Helium notch/LPF only if board measurements show the fast loop short of time; (7) USB high speed; (8) bootloader octal copy and self-update.
 - The branch builds SITL again (J6 fixed a `-Wundef` break from J2/J3 in `WSPIDevice.h`).
 
 ## Owner decisions in force
@@ -68,7 +68,7 @@ Every result is from builds; nothing has run on a board yet (the Nucleo was not 
 - App slot and RAM image 2048 KB for now.
 - SPI on SPIv4; USB full speed first, high speed later.
 - TCM split: reset split 64/128 KB for now; the owner leans to all-TCM 256/256, decided by board measurement.
-- Order: all software first (finish Phase 4, then Ethernet after Phase 4, then Phase 6 Helium filtering), then a Nucleo carrier board (sensors, SD, CAN, PWM, UARTs, power; needs the Morpho headers).
+- Order: all software first (the ranked list under "Where it stands", Next; gyro FFT ahead of Ethernet, 2026-12-05), then a Nucleo carrier board (sensors, SD, CAN, PWM, UARTs, power; needs the Morpho headers).
 
 ## J5: bootloader boot flow
 
