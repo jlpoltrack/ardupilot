@@ -92,7 +92,7 @@ static CrashCatcherObject initialise(const CrashCatcherExceptionRegisters *excep
     g_crashCatcherArmv8m.exceptionLR = exc_return;
     g_crashCatcherArmv8m.msplim = v8m->msplim;
     g_crashCatcherArmv8m.psplim = v8m->psplim;
-    __asm__ volatile("mrs %0, control" : "=r"(g_crashCatcherArmv8m.control));
+    __asm__ volatile("mrs %0, control" : "=r"(g_crashCatcherArmv8m.handlerControl));
     if ((exc_return & LR_DCRS) == 0) {
         // integrity signature, reserved word and R4-R11 below the state context
         object.callee_registers = static_cast<const uint32_t *>(address_to_pointer(object.info.sp)) + 2U;

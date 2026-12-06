@@ -119,7 +119,9 @@ typedef struct {
     uint32_t exceptionLR;
     uint32_t msplim;
     uint32_t psplim;
-    uint32_t control;
+    // CONTROL as read in the handler, not the faulting code's: for that, SPSEL is
+    // EXC_RETURN bit 2 and FPCA is the inverse of EXC_RETURN bit 4 (FType)
+    uint32_t handlerControl;
     uint32_t vpr;
     uint32_t flags;
 } CrashCatcherArmv8mRegisters;
