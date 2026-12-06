@@ -24,12 +24,42 @@
 
     .text
     .syntax unified
+#if CRASH_CATCHER_ARMV8M
+    /* architecture and FPU from -mcpu (ARMv8-M Mainline: MSPLIM, PSPLIM) */
+#else
     .arch armv7-m
+#endif
 
     .global HardFault_Handler
     .type HardFault_Handler, %function
     .thumb_func
 HardFault_Handler:
+#if CRASH_CATCHER_ARMV8M
+    /*
+     * Lift MSPLIM before moving MSP to the CrashCatcher stack, which may lie
+     * below it. The limits go above CrashCatcherExceptionRegisters.
+     */
+    mrs     r0, msplim
+    movs    r1, #0
+    msr     msplim, r1
+    mrs     r12, psplim
+    mrs     r3, xpsr
+    mrs     r2, psp
+    mrs     r1, msp
+    ldr     sp, =(g_crashCatcherStack + 4 * CRASH_CATCHER_STACK_WORD_COUNT)
+    push.w  {r0, r12}
+    push.w  {r1-r11,lr}
+
+    mov     r0, sp
+    bl      CrashCatcher_Entry
+
+    /* Only breakpoints which request CRASH_CATCHER_EXIT return here. */
+    pop.w   {r1-r11,lr}
+    pop.w   {r0, r12}
+    mov     sp, r1
+    msr     msplim, r0
+    bx      lr
+#else
     /*
      * Save the exception registers before switching MSP to the dedicated
      * CrashCatcher stack. The resulting layout is CrashCatcherExceptionRegisters.
@@ -47,6 +77,7 @@ HardFault_Handler:
     pop.w   {r1-r11,lr}
     mov     sp, r1
     bx      lr
+#endif
 
     .pool
     .size   HardFault_Handler, .-HardFault_Handler
