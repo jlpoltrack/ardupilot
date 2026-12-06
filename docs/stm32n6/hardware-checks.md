@@ -103,6 +103,19 @@ Flow and choices in boot.md (Boot flow). Start from the Phase 4 FSBL checks abov
 - [ ] TCM split apply-and-reset: build bootloader and app with `TCM_SIZE_KB 256 256`, power cycle: the bootloader writes 0x99, resets once (`RCC_RSR.SFTRSTF` then set) and the app starts with ITCMCR.SZ/DTCMCR.SZ 0x9. Then a bootloader built for `64 128` without a power cycle: it refuses the app (LED_BAD_FW, "power-cycle the board") and does not reset in a loop; after a power cycle it boots.
 - [ ] Watchdog or hard fault in the app: the bootloader comes back and starts the app again (or stays, per `AP_FASTBOOT`), with no hang reading the app RAM.
 
+## Phase 4 (parameter storage in the NOR, J6)
+
+Design in boot.md (Parameter storage in the NOR). Start with the app booting from the NOR (J5 list above); the console is USART1.
+
+- [ ] First boot on the old content of 0x300000: console shows `Storage: Using NOR sectors at 0x300000 and 0x310000` and `Initialised Storage type=4`; no `MX25UM:` error and no `Storage: NOR ECC status` line. Time the boot: a blank or foreign region is erased (two blocks, about 0.45 s typical).
+- [ ] A parameter survives a reboot: set one (e.g. `SERIAL1_BAUD`) from the GCS, reboot from MAVLink, then power-cycle: it reads back each time. Then upload the app again with `uploader.py`: the parameter is still there (the bootloader never touches 0x300000).
+- [ ] Forced block switch: change parameters until both blocks have filled once (about 3500 records: a script setting a parameter 2000 times, or uploading a 700-point mission a few times). Watch the main loop during the switch (PM log, loop time; the erase runs in the storage thread, about 220 ms, 2 s at most). Reboot: all values are there. CubeProgrammer read of 0x300000-0x31FFFF: one block's header in use (`F1 FF FF FF 62 5B 68 51` at 0, `F2 FF FF FF 62 5B 68 51` at 0x20), the other available.
+- [ ] Erase refused while armed: arm on the bench (props off, arming checks as needed), write parameters until a switch needs an erase: writes stop, storage reports unhealthy after 2 s, nothing is erased (the NOR content stays the same). Disarm: the erase runs and the waiting lines are written; values survive a reboot.
+- [ ] ECC: after the switch test, the boot console prints no `NOR ECC status` line (CR2 0x800 read after the load; bit 6 is a chunk programmed twice). Cross-check once with `examples/mx25um_test` style reads of CR2 0x800 right after reading the storage blocks.
+- [ ] Load time at boot with both blocks used (console timestamps around `Initialised Storage`): each record costs two reads with a status poll each, about 8000 commands for two full blocks; estimate a few hundred ms (unmeasured).
+- [ ] Storage thread stack: `@SYS/threads.txt` (MAVFtp) after the switch test shows the storage thread's free stack (2048 bytes given, about 1.2 KB expected at the deepest path).
+- [ ] Power loss while writing: cut power while parameters are being written in a loop; after the restart the values load (a half-programmed record is refused, logged as `Storage: failed at ... re-init`, and storage is rewritten while disarmed).
+
 ## Phase 3 memory (TCM, caches, MPU)
 
 - [ ] `SYSCFG_CM55TCMCR` (0x56008008) reads 0x00000087 in dev boot after power-on, i.e. the boot ROM has not written it, and is writable then (with `RCC_APB4ENSR2` bit 0 set first).

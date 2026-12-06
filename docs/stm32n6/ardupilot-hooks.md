@@ -116,11 +116,21 @@ Builds only; the flow and the choices behind it in boot.md (Boot flow). Changes 
 - `Tools/AP_Bootloader/wscript`: `AP_FlashIface` also for bootloaders with `BOOTLOADER_FSBL_HEADER`.
 - Nucleo `hwdef.dat` and `hwdef-bl.dat`: `AP_CHECK_FIRMWARE_ENABLED 1` (generator output changes only there).
 
+### Phase 4 status: parameter storage in the NOR (J6, 2026-12-05)
+
+Builds only; design, choices, size limit and endurance in boot.md (Parameter storage in the NOR). No generator change: the backend is selected by plain hwdef defines, so other boards generate the same files; the H7 binaries checked stay identical.
+
+- `AP_HAL_ChibiOS/Storage.{h,cpp}`: `StorageBackend::ExtFlash` under `HAL_WITH_EXTFLASH_STORAGE` (default 0), with `HAL_EXTFLASH_STORAGE_OFFSET` and `HAL_EXTFLASH_STORAGE_SECTOR_BLOCKS` (default 1); `AP_FlashStorage` over `AP_FlashIface_MX25UM`, build-time checks of region and size. The shared paths reuse the internal-flash code through `_flash_type` (a `constexpr` that is `Flash` on other boards) and keep every line above the last `WITH_SEMAPHORE`, so `__LINE__` values on H7 stay the same.
+- `AP_FlashStorage.h`: `STM32N6` takes the H7 record type (32-byte write-once records).
+- `AP_FlashStorage/examples/FlashTest`: with the H7 type, 64 KB sectors (32 KB could not hold the H7 records of SITL's 16 KB storage, so the test had always failed), each 16-byte chunk programmed once per erase as the NOR requires, and random writes kept off the last partial 30-byte block (upstream defect, boot.md). Passes in SITL, run with the loop cut to 200000 writes (102 sector erases, 3 s); with the whole range it fails at re-init, which is how the defect showed. Its `TEST PASSED` goes to the SITL console, not stdout.
+- `AP_HAL/AP_HAL_Boards.h`: `HAL_USE_XSPI` defaults to 0. `WSPIDevice.h` tests it since J2/J3, and `-Wundef` broke every SITL build on the branch.
+- Nucleo `hwdef.dat`: `HAL_USE_EMPTY_STORAGE` gone; `HAL_WITH_EXTFLASH_STORAGE 1`, `HAL_EXTFLASH_STORAGE_OFFSET 0x300000`, `HAL_STORAGE_SIZE 16384`, `STORAGE_THD_WA_SIZE 2048`. `HAL_NO_FLASH_SUPPORT` (MCU file) and `AP_BOOTLOADER_FLASHING_ENABLED 0` stay.
+
 ## How H7 external-flash boards work
 
 - H750 boards (`SPRacingH7`): `EXT_FLASH_SIZE_MB`, `EXT_FLASH_RESERVE_START_KB`; bootloader drives the flash with `QSPIDEV` + `AP_FlashIface_JEDEC`, then `start_xip_mode()`; the app runs from 0x90000000 + reserve, declares the QSPI pins so GPIO init leaves them alone, and skips clock re-init.
 - `AP_FlashIface_JEDEC` parses SFDP; whether it handles the MX25UM51245G in octal DTR is untested (ST's BSP uses vendor commands). The N6 uses `AP_FlashIface_MX25UM` instead (fixed 1-line commands, Phase 4); JEDEC is unchanged.
-- No internal flash for parameters: `HAL_USE_EMPTY_STORAGE` + `HAL_STORAGE_SIZE` for bring-up, then a block in external flash.
+- No internal flash for parameters: `HAL_USE_EMPTY_STORAGE` + `HAL_STORAGE_SIZE` for bring-up, then a block in external flash (the N6 does this since J6, above).
 
 ## Minimal first hwdef (sketch, once ChibiOS supports N6)
 
