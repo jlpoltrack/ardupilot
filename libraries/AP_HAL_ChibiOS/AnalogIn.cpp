@@ -358,6 +358,108 @@ float AnalogIn::get_pin_scaling(uint8_t adc_index, uint8_t pin_index)
     return 0;
 }
 
+#if HAL_WITH_MCU_MONITORING
+// the ADC that samples VREFINT, as its last channel (chibios_hwdef.py)
+#if defined(STM32N6)
+#define MCU_MONITOR_ADC_INDEX 0
+#else
+#define MCU_MONITOR_ADC_INDEX 2
+#endif
+#endif
+
+#if HAL_WITH_MCU_MONITORING && defined(STM32N6)
+// VREFINT_CAL is raw ADC1 data at VREF+ = 1.8V; 0.8V nominal VREFINT gives 1820 (DS14791 Tables 30, 31)
+#define N6_VREFINT_CAL_VREF 1.8f
+#define N6_VREFINT_CAL_NOMINAL 1820U
+static uint16_t n6_vrefint_cal = N6_VREFINT_CAL_NOMINAL;
+
+static bool n6_wait_clear(const volatile uint32_t &reg, uint32_t mask)
+{
+    const uint32_t start_us = AP_HAL::micros();
+    while ((reg & mask) != 0U) {
+        if (AP_HAL::micros() - start_us > 1000U) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// VREFINT_CAL is fuse word 110 [11:0], not shadowed: reload it first (RM0486 4.3.6, ST HAL_BSEC_OTP_Reload)
+static uint16_t n6_read_vrefint_cal(void)
+{
+    const uint32_t word = 110U;
+    if ((RCC->APB4ENR2 & RCC_APB4ENR2_BSECEN) == 0U) {
+        // never cleared again (ES0620 ES_2)
+        RCC->APB4ENSR2 = RCC_APB4ENSR2_BSECENS;
+        (void)RCC->APB4ENR2;
+    }
+    if ((BSEC->SRLOCKx[word / 32U] & (1UL << (word % 32U))) != 0U) {
+        return 0;
+    }
+    // a reload: PROG and PPLOCK stay clear, nothing is programmed
+    BSEC->OTPCR = (BSEC->OTPCR & ~(BSEC_OTPCR_PPLOCK | BSEC_OTPCR_PROG | BSEC_OTPCR_ADDR)) |
+                  (word << BSEC_OTPCR_ADDR_Pos);
+    if (!n6_wait_clear(BSEC->OTPSR, BSEC_OTPSR_BUSY) ||
+        (BSEC->OTPSR & (BSEC_OTPSR_DISTURBF | BSEC_OTPSR_DEDF | BSEC_OTPSR_AMEF)) != 0U) {
+        return 0;
+    }
+    return BSEC->FVRw[word] & 0xFFFU;
+}
+
+// write an SDA register of DTS sensor 0 over the SDIF (ST HAL DTS_ProgramSdaRegister)
+static bool n6_dts_sda_write(uint32_t reg, uint32_t value)
+{
+    if (!n6_wait_clear(DTS->TSCSDIF_SR, DTS_TSCSDIF_SR_SDIF_BUSY)) {
+        return false;
+    }
+    DTS->TSCSDIF_CFGR = DTS_TSCSDIF_CFGR_SDIF_INHIBIT_1;
+    DTS->TSCSDIF_CR = DTS_TSCSDIF_CR_SDIF_PROG | DTS_TSCSDIF_CR_SDIF_WRN |
+                      (reg << DTS_TSCSDIF_CR_SDIF_ADDR_Pos) | value;
+    return true;
+}
+
+// DTS sensor 0 in continuous 12-bit mode, the ST HAL init, config and start sequence
+static void n6_dts_start(void)
+{
+    RCC->APB4ENSR2 = RCC_APB4ENSR2_DTSENS;
+    RCC->APB4LPENSR2 = RCC_APB4LPENSR2_DTSLPENS;
+    (void)RCC->APB4ENR2;
+    // TS clock = hsi_div8_ck / ((HI+1) + (LO+1)) = 4MHz, in the 4-8MHz range
+    DTS->TSCCLKSYNTHR = DTS_TSCCLKSYNTHR_CLK_SYNTH_EN | (1UL << DTS_TSCCLKSYNTHR_CLK_SYNTH_HOLD_Pos);
+    DTS->TSCSDIFDISABLER = (DTS->TSCSDIFDISABLER & ~DTS_TSCSDIFDISABLER_TS0_SDIF_DISABLE) |
+                           DTS_TSCSDIFDISABLER_TS1_SDIF_DISABLE;
+    // SDATS_TIMERR (5): power-up delay; SDATS_CFGR (1): 12 bit; SDATS_CR (0): continuous
+    if (n6_dts_sda_write(5U, 256U) && n6_dts_sda_write(1U, 0x01U)) {
+        n6_dts_sda_write(0U, 0x10AU);
+    }
+}
+
+// latest DTS sample in degC; DS14791 Table 102: G + H*(Nbs/Cal5 - 0.5) + J*fclk_ts
+static bool n6_dts_read(float &temperature)
+{
+    if ((DTS_Sensor0->TSSDIFDONER & DTS_TSSDIFDONER_SDIF_SMPL_DONE) == 0U) {
+        return false;
+    }
+    const uint32_t sample = DTS_Sensor0->TSSDIFDATAR;
+    if ((sample & (DTS_TSSDIFDATAR_SAMPLE_TYPE | DTS_TSSDIFDATAR_SAMPLE_FAULT)) != 0U) {
+        return false;
+    }
+    const float eqbs = float(sample & DTS_TSSDIFDATAR_SAMPLE_DATA_Msk) / 4094.0f - 0.5f;
+    temperature = 59.7f + 204.4f * eqbs - 0.16f * 4.0f;
+    return true;
+}
+
+static void n6_mcu_monitor_init(void)
+{
+    // fall back to the nominal value if the fuse is unreadable or implausible
+    const uint16_t cal = n6_read_vrefint_cal();
+    if (cal >= 1640U && cal <= 2000U) {
+        n6_vrefint_cal = cal;
+    }
+    n6_dts_start();
+}
+#endif // HAL_WITH_MCU_MONITORING && STM32N6
+
 /*
   callback from ADC driver when sample buffer is filled
  */
@@ -385,7 +487,7 @@ void AnalogIn::adccallback(ADCDriver *adcp)
             sample_sum[index][j] += *buffer;
 
 #if HAL_WITH_MCU_MONITORING
-            if (j == (num_grp_channels-1) && index == 2) {
+            if (j == (num_grp_channels-1) && index == MCU_MONITOR_ADC_INDEX) {
                 // record min/max for MCU Vcc
                 if (min_vrefint == 0 ||
                     min_vrefint > *buffer) {
@@ -556,7 +658,12 @@ void AnalogIn::setup_adc(uint8_t index)
 #endif
 
     adcStart(adcp, NULL);
-#if HAL_WITH_MCU_MONITORING
+#if HAL_WITH_MCU_MONITORING && defined(STM32N6)
+    if (index == MCU_MONITOR_ADC_INDEX) {
+        adcSTM32EnableVREF(&ADCD1);
+        n6_mcu_monitor_init();
+    }
+#elif HAL_WITH_MCU_MONITORING
     if (index == 2) {
         adcSTM32EnableVREF(&ADCD3);
         adcSTM32EnableTS(&ADCD3);
@@ -680,8 +787,8 @@ void AnalogIn::read_adc(uint8_t index, uint32_t *val)
     memset(sample_sum[index], 0, sizeof(uint32_t) * num_grp_channels);
     sample_count[index] = 0;
 #if HAL_WITH_MCU_MONITORING
-    if (index == 2) {
-        // copy the min/max values of vrefint if we are reading ADC3
+    if (index == MCU_MONITOR_ADC_INDEX) {
+        // copy the min/max values of vrefint if we are reading its ADC
         if (_mcu_vrefint_min == 0 ||
             _mcu_vrefint_min > min_vrefint) {
             _mcu_vrefint_min = min_vrefint;
@@ -694,7 +801,9 @@ void AnalogIn::read_adc(uint8_t index, uint32_t *val)
         min_vrefint = 0;
         max_vrefint = 0;
         // accumulate temperature and Vcc readings
+#if !defined(STM32N6)
         _mcu_monitor_temperature_accum += val[num_grp_channels - 2];
+#endif
         _mcu_monitor_voltage_accum += val[num_grp_channels - 1];
         _mcu_monitor_sample_count++;
     }
@@ -793,6 +902,23 @@ void AnalogIn::_timer_tick(void)
         hal.scheduler->is_system_initialized()) {
         last_mcu_temp_us = now;
 
+#if defined(STM32N6)
+        float temperature;
+        if (n6_dts_read(temperature)) {
+            _mcu_temperature = temperature;
+        }
+        // VREF+ = 1.8V * VREFINT_CAL / VREFINT_DATA (RM0486 32.4.33), min/max swap due to inversion
+        const float cal_vref = N6_VREFINT_CAL_VREF * n6_vrefint_cal;
+        if (_mcu_monitor_sample_count > 0 && _mcu_vrefint_min > 0) {
+            _mcu_voltage = cal_vref / float((_mcu_monitor_voltage_accum/_mcu_monitor_sample_count)+0.001);
+            _mcu_voltage_min = cal_vref / float(_mcu_vrefint_max+0.001);
+            _mcu_voltage_max = cal_vref / float(_mcu_vrefint_min+0.001);
+        }
+        _mcu_monitor_voltage_accum = 0;
+        _mcu_monitor_sample_count = 0;
+        _mcu_vrefint_max = 0;
+        _mcu_vrefint_min = 0;
+#else
         // factory calibration values
         const float TS_CAL1 = *(const volatile uint16_t *)0x1FF1E820;
         const float TS_CAL2 = *(const volatile uint16_t *)0x1FF1E840;
@@ -811,6 +937,7 @@ void AnalogIn::_timer_tick(void)
         // reset min and max
         _mcu_vrefint_max = 0;
         _mcu_vrefint_min = 0;
+#endif // STM32N6
     }
 #endif
 }

@@ -26,8 +26,15 @@
 // This is MCU dependent, currently STM32H7 has the highest number of ADC_INs i.e. 20
 #define HAL_MAX_ANALOG_IN_CHANNELS 20
 
+// H7 monitors the MCU on ADC3; the STM32N6 uses VREFINT on ADC1 and the DTS
+#if HAL_WITH_MCU_MONITORING && !defined(STM32N6)
+#define HAL_MCU_MONITOR_ADC3 1
+#else
+#define HAL_MCU_MONITOR_ADC3 0
+#endif
+
 #ifndef HAL_NUM_ANALOG_INPUTS
-#if defined(HAL_ANALOG3_PINS) || HAL_WITH_MCU_MONITORING
+#if defined(HAL_ANALOG3_PINS) || HAL_MCU_MONITOR_ADC3
 #define HAL_NUM_ANALOG_INPUTS 3
 #elif defined(HAL_ANALOG2_PINS)
 #define HAL_NUM_ANALOG_INPUTS 2
@@ -119,7 +126,7 @@ private:
 #ifdef HAL_ANALOG2_PINS
     static const pin_info pin_config_2[];
 #endif
-#if defined(HAL_ANALOG3_PINS) || HAL_WITH_MCU_MONITORING
+#if defined(HAL_ANALOG3_PINS) || HAL_MCU_MONITOR_ADC3
     static const pin_info pin_config_3[];
 #endif
 
