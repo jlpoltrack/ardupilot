@@ -345,6 +345,8 @@ jump_to_app()
 #if defined(STM32N6)
     // USB, UARTs and the XSPI stopped through their drivers, back to reset state
     stm32n6_stop_peripherals();
+    // TIM2, the system tick, loses its clock below: a tick reaching it then freezes the system (RM0486 14.6.9)
+    port_disable();
 #endif
 
     // resetting the clocks is needed for loading NuttX
@@ -1101,6 +1103,9 @@ bootloader(unsigned timeout)
 #endif
 
 #ifdef BOOT_DELAY_ADDRESS
+#if defined(STM32N6)
+#error "PROTO_SET_DELAY writes one word; the STM32N6 NOR write path takes whole 16-byte ECC chunks only"
+#endif
 
         case PROTO_SET_DELAY: {
             /*
