@@ -164,6 +164,19 @@ bool WSPIDevice::transfer(const uint8_t *send, uint32_t send_len,
     return ret;
 }
 
+#if HAL_USE_XSPI
+bool WSPIDevice::transfer_polled(const uint8_t *send, uint32_t send_len,
+                                 uint8_t *recv, uint32_t recv_len)
+{
+    WSPIDriver *drv = wspi_devices[device_desc.bus].driver;
+    if (drv->config != &bus.wspicfg || (send_len > 0 && recv_len > 0)) {
+        return false;
+    }
+    return !wspi_lld_polled_exchange(drv, &mode, send_len > 0 ? send_len : recv_len,
+                                     send_len > 0 ? send : nullptr, recv_len > 0 ? recv : nullptr);
+}
+#endif
+
 void WSPIDevice::set_cmd_header(const CommandHeader& cmd_hdr)
 {
     mode.cmd   = cmd_hdr.cmd;

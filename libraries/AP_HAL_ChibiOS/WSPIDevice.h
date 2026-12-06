@@ -114,6 +114,12 @@ public:
     bool is_busy() override;
     bool acquire_bus(bool acquire);
 
+#if HAL_USE_XSPI
+    // from a fault handler: polled, no bus lock or OS calls; the bus must have been used before
+    bool transfer_polled(const uint8_t *send, uint32_t send_len,
+                         uint8_t *recv, uint32_t recv_len);
+#endif
+
     // Enters Memory mapped or eXecution In Place or 0-4-4 mode
     bool enter_xip_mode(void** map_ptr) override;
     bool exit_xip_mode() override;
