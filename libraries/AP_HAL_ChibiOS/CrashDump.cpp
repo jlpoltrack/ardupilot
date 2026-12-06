@@ -55,8 +55,8 @@ static bool nor_dump_bkpt = false;
 static void wait_for_watchdog_or_reset() NORETURN;
 static void wait_for_watchdog_or_reset()
 {
+    stm32_before_software_reset();
     if (!stm32_watchdog_enabled()) {
-        stm32_before_software_reset();
         NVIC_SystemReset();
     }
     while (true) {}
