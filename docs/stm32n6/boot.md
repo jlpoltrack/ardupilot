@@ -126,7 +126,7 @@ Done 2026-12-05 (builds only, nothing run): the ArduPilot bootloader builds as t
 - Header: `Tools/ardupilotwaf/stm32n6_fsbl.py`, run by waf after objcopy for bootloaders of MCUs with `BOOTLOADER_FSBL_HEADER`. v2.3 as in [Header and signing](#header-and-signing-um-41): magic `STM2`, zero signature, checksum = byte sum from 0x240 to the end, version 0x00020300, length = size - 0x240, entry = vector 1 (Thumb bit set), load address 0xFFFFFFFF, extension flags 0x80000000, padding extension `ST\xFF\xFF` length 0x1A0 with zero padding, zeros to 0x400, payload padded with zeros to 32 bytes; refuses an image over 256 KB or a reset vector outside the image. ST fills the padding extension (0xA8-0x23F, outside the checksum) with random bytes, we write zeros (hardware check: the ROM accepts it).
 - Test: `Tools/ardupilotwaf/tests/test_stm32n6_fsbl.py` (pytest, run by CI with `Tools/ardupilotwaf/tests/`): header fields on a synthetic image, and, with `STM32N6_FSBL_REF=<ST .bin>` and its `-trusted.stm32` next to it, byte equality with ST's image except 0xA8-0x23F. Passes against ST's STM32N6570-DK OpenBootloader pair (vendor files, not in the tree).
 - Outputs: `build/<board>/bin/AP_Bootloader.bin` is the header image (what goes at NOR offset 0), `unpatched/AP_Bootloader.bin` the bare image at 0x34180400. `Tools/bootloaders/` gets `Nucleo-N657X0-Q_bl.bin` (header image) and `_bl.elf` (symbols, or a dev-boot load at 0x34180400; git-ignored as `*.elf`); no `_bl.hex`, as the script's hex files sit at 0x08000000 (internal flash). `build_bootloaders.py` refuses `--signing-key` for a header image (signing would change it after the checksum). The app build makes no intel hex for an image run from RAM either. The committed `_bl.bin` is the J5 build with its review fixes and the later MX25UM changes (it replaced J4's stub image).
-- Size: 27008 bytes with the header (text 25876, data 108; GCC 15.3; J4 was 19808, J5 before the review fixes 26848, J5 final 26976; the MX25UM program refactor for crash dumps added 36 bytes of text).
+- Size: 27040 bytes with the header (text 25896, data 108; GCC 15.3; J4 was 19808, J5 before the review fixes 26848, J5 final 26976; the MX25UM program refactor for crash dumps added 36 bytes of text, the per-caller erase result 20 more).
 
 Programming the NOR (untested CLI line, from ST's Nucleo FSBL instructions and `~/.claude/docs/debug-probes.md`):
 
@@ -193,12 +193,12 @@ Choices where the documents are silent:
 
 ## Crash dumps in the NOR
 
-Done 2026-12-05 (builds and QEMU; nothing run on a board). A hard fault in the app writes a CrashCatcher dump to the NOR. The next boot serves it as `@SYS/crash_dump.bin` (MAVFTP), and AP_Logger copies it to `APM/crash_dump.bin` when there is a microSD. The ARMv8-M capture is in core-m55.md (CrashCatcher on ARMv8-M).
+Done 2026-12-05, lifetime reworked after review the same day (builds and QEMU; nothing run on a board). A hard fault in the app writes a CrashCatcher dump to the NOR. From the next boot on it is served as `@SYS/crash_dump.bin` (MAVFTP), AP_Logger copies it to `APM/crash_dump.bin` when there is a microSD, and the arming check reports it. The ARMv8-M capture is in core-m55.md (CrashCatcher on ARMv8-M).
 
 - Region: the last 35 64 KB blocks, 0x3DD0000-0x3FFFFFF (`HAL_CRASHDUMP_NOR_OFFSET`, `HAL_CRASHDUMP_NOR_SIZE` in the Nucleo hwdef).
   - Owner's choice of place (2026-12-05): the top of the NOR, so the free space after storage stays contiguous for logs, and the dump sits at a fixed address that is easy to find.
   - The size fits the dump: the RAM regions of `HAL_CC_MEMORY_REGIONS` are 2,219,008 bytes, plus under 1 KB of registers and fault status, plus a header page. 34 blocks would leave about 9 KB, so 35. `CrashDump_nor.cpp` checks at build time that the regions fit.
-  - Exact size and erase strategy are for the owner to confirm.
+  - Exact size and the lifetime below are for the owner to confirm.
 - Nothing special about the top blocks (MX25UM51245G v1.6).
   - BP3-BP0 default to 0, unprotected (9-1, Status Register).
   - TB defaults to 0 (top), which only matters with BP set (9-2, Configuration Register).
@@ -206,24 +206,33 @@ Done 2026-12-05 (builds and QEMU; nothing run on a board). A hard fault in the a
   - We never write BP, TB or WPSEL; `AP_FlashIface_MX25UM::init` reports WPSEL.
 - Addressing: the driver uses only 4-byte address commands (READ4B, PP4B, SE4B, BE4B) and bounds every access to the 64 MB. XSPI2's `DEVSIZE` comes from the hwdef's `mx25um` line. It is 31, a 2^32-byte device (RM0486 `XSPI_DCR1`), so it does not cut off the top of the 64 MB. It is larger than the part, which would be 25; the driver's bounds checks guard the end instead.
 - Layout:
-  - Page 0 holds the header: chunk 0 is the dump size with magic numbers and their complements; chunk 1 is a "seen" mark.
+  - Page 0 holds the 32-byte header, two chunks, each word with its complement: chunk 0 is the dump size with a magic number; chunk 1 is the image CRCs (`image_crc1`, `image_crc2`) from the app descriptor of the firmware that wrote it.
   - Dump data starts at page 1 (0x3DD0100), in whole 256-byte pages, the last padded with 0xFF.
   - Every 16-byte ECC chunk is programmed once per erase (datasheet 12-1). The header is written last, so a dump cut short has no header.
+- At boot (`crashdump_nor_attach`, called by Storage once the NOR is up, before AP_Logger and AP_Arming run): the header is read, read-only.
+  - A valid header with this firmware's CRCs is a dump to keep. It is visible from boot, also after a watchdog reboot in flight.
+  - Anything else (no header, a cut-short dump, or a dump from other firmware) leaves the region to be checked and erased.
+- Lifetime, as H7's dump in internal flash, which only a firmware update erases:
+  - A kept dump makes `Util::last_crash_dump_size` non-zero, so the `ARMING_CRSDP_IGN` arming check fails with "CrashDump data detected" until the user sets `ARMING_CRSDP_IGN` = 1 (then it only warns), as on H7.
+  - It is erased, while disarmed, when the firmware changes (CRC mismatch at boot) or at the first boot with `ARMING_CRSDP_IGN` already 1. That parameter is read once, after system initialisation (`AP_Param::get`), so setting it keeps the dump readable for the rest of that boot. Once the dump is gone, AP_Arming's `check_reset` sets the parameter back to 0, so the next crash must be acknowledged again.
+  - Without the arming check in the vehicle (no `ARMING_CRSDP_IGN` parameter), only a firmware change erases the dump.
 - At the fault (`crashdump_nor_start/write/end`, called from CrashCatcher):
   - Writing happens only if the region was found erased while disarmed this boot.
-  - Pages are programmed by polling: `AP_FlashIface_MX25UM::fault_program` → `WSPIDevice::transfer_polled` → ChibiOS `wspi_lld_polled_exchange`. There are no interrupts, no OS calls, no bus semaphore and no sleeps; every wait is a bounded loop.
+  - Pages are programmed by polling: `AP_FlashIface_MX25UM::fault_program` → `WSPIDevice::transfer_polled` → ChibiOS `wspi_lld_polled_exchange`. There are no interrupts, no OS calls, no bus semaphore and no sleeps.
   - An XSPI transfer still running after a short wait is aborted first (an interrupt-driven transfer cannot finish while the fault handler runs). The NOR's own busy state is then waited out.
-  - The watchdog is patted per page. A full dump is about 8670 pages at 0.15 ms typical (0.75 ms maximum, datasheet 17, tPP), so about 1.3 s typical (6.5 s maximum), plus 0.36 s of transfer at 50 MHz.
+  - NOR waits have CPU-cycle deadlines (DWT CYCCNT, which ChibiOS `port_init` starts) of twice the datasheet maximum: 1.5 ms per page program, 4 s behind a storage block erase. The watchdog is patted inside every wait and per page.
+  - A full dump is about 8670 pages at 0.15 ms typical (0.75 ms maximum, datasheet 17, tPP), so about 1.3 s typical (6.5 s maximum), plus 0.36 s of transfer at 50 MHz.
   - Breakpoints (`isBKPT`) write no dump.
 - Upkeep, in the storage thread when no parameter write is pending and only while disarmed (`crashdump_nor_update`, one step per 1 ms tick):
-  - A valid header without the seen mark is a fresh dump. It is kept for this boot and marked seen.
-  - Otherwise the region is checked 4 KB per tick. Any non-erased block is erased (BE4B, non-blocking, E_FAIL checked) and checked again.
+  - The region is checked 4 KB per tick. Any non-erased block is erased (BE4B, non-blocking) and checked again. The erase's E_FAIL goes to the crash code's own flag (`start_erase_offset` overload), so a storage erase cannot overwrite it.
   - A clean region is ready after about 1.2 s. Erasing all 35 blocks takes about 8 s at 220 ms typical, up to 70 s at the 2 s maximum.
-- Erase strategy (proposed, owner to confirm): a dump lives for one boot after the crash and is erased at the boot after that. Erasing ahead while disarmed means a fault only programs pages and never waits for an erase. The alternative, erasing at the fault, would take the 35 erases (8 to 70 s) inside the fault handler, past the watchdog.
-- Reading back: `Util::last_crash_dump_size` returns the dump size. `AP_Filesystem_Sys` streams `crash_dump.bin` from the NOR in `read()`, because it does not fit in RAM. On arming, AP_Logger logs the file's contents, as it does for the H7 dumps.
+  - Arming while the region is not ready (a dump is kept, or the check or erase has not finished, or failed) sends one GCS warning per arming: "CrashDump: NOR not ready, no dump this flight".
+- Why erase ahead while disarmed: a fault then only programs pages and never waits for an erase. Erasing at the fault would take the 35 erases (8 to 70 s) inside the fault handler.
+- Reading back: `AP_Filesystem_Sys` lists `crash_dump.bin`, `stat()` gives its size, and `read()` streams it from the NOR because it does not fit in RAM. On arming, AP_Logger logs the file's contents, as it does for the H7 dumps.
 - Limits:
-  - A second crash during the boot that holds a dump is not saved, and a crash before the region is ready writes nothing.
-  - A fault during a 64 KB storage erase waits up to 2 s for it (the watchdog may fire first).
+  - While a dump is kept, a new crash is not saved (as on H7), and a crash before the region is ready writes nothing.
+  - A crash in the second after the acknowledged dump is erased, before AP_Arming (1 Hz) resets `ARMING_CRSDP_IGN`, would be erased at the next boot without being reported.
+  - A fault during a 64 KB storage erase waits up to 2 s for it, patting the watchdog.
   - A fault in the middle of a storage page program cuts that program short; the storage code's read-before-program then refuses the chunk and re-initialises.
   - FPSCR and VPR are lost when no FP context was active (core-m55.md).
 

@@ -81,7 +81,7 @@ Done 2026-12-05 (builds and QEMU). The dump goes to the NOR (boot.md, Crash dump
 - FP and MVE:
   - ArduPilot's N6 build switches FP context lazily (`PORT_USE_FPU_FAST_SWITCHING=1`), so threads that have used FP fault with an extended frame (EXC_RETURN 0xFFFFFFED). VPR is then read from the frame and flagged valid.
   - With no active FP context (CONTROL.FPCA = 0, basic frame), the handler's first FP instruction opens a new one. FPSCR then reads FPDSCR and VPR reads 0, so VPR is flagged not valid. The old values are lost; the architecture keeps no copy.
-- Extra dump content: `g_crashCatcherArmv8m` holds EXC_RETURN, MSPLIM, PSPLIM, CONTROL, VPR and flags. It is dumped as a memory region along with SFSR/SFAR (0xE000EDE4) and FPCCR/FPCAR (0xE000EF34). CrashDebug's ARMv7-M format is otherwise unchanged, so the tools still read R0-R15, xPSR and S0-S31.
+- Extra dump content: `g_crashCatcherArmv8m` holds EXC_RETURN, MSPLIM, PSPLIM, the handler's CONTROL (`handlerControl`), VPR and flags. CONTROL is read inside the handler, so it is not the faulting code's: that code's SPSEL is EXC_RETURN bit 2, and its FPCA is the inverse of EXC_RETURN bit 4 (FType). It is dumped as a memory region along with SFSR/SFAR (0xE000EDE4) and FPCCR/FPCAR (0xE000EF34). CrashDebug's ARMv7-M format is otherwise unchanged, so the tools still read R0-R15, xPSR and S0-S31.
 - Test: `Tools/qemu_crashcatcher_m55` runs four faults on QEMU and checks every register; all pass.
 
 ## Ranked changes

@@ -146,8 +146,9 @@ Builds and QEMU only. Design in boot.md (Crash dumps in the NOR), core-m55.md (C
 - The CubeOrange and MatekH743 bootloaders are byte-identical.
 - CubeOrange, CubeOrangePlus and MatekH743 copter keep every symbol's name, type, size and address, and text, data and bss.
 - In those three apps one byte differs: the `__LINE__` that `CrashCatcher_DumpStart` passes to `save_fault_watchdog()` (120 becomes 133), because the NOR hooks add lines above it in `CrashDump.cpp`.
+- After the review fixes (same day) the three apps and two bootloaders are byte-identical to the builds before them.
 
-Nucleo copter: text 1446056 (+4080), data 2128, no new warnings.
+Nucleo copter: text 1446460 (+4484, the review fixes +404), data 2128, no new warnings.
 
 - `@SYS/flash.bin` (`AP_Filesystem_Sys.cpp`): on N6 it serves the running RAM image, `__firmware_crc_start__` (0x34200000) to `__firmware_crc_end__` (`common_n657_ram.ld`), which are the bytes of the app `.bin`. Other MCUs keep 0x08000000 and `HAL_PROGRAM_SIZE_LIMIT_KB`.
 - I2C ES_8: ChibiOS I2Cv4 `STM32_I2C_HAS_SPURIOUS_BERR`, TRUE in the N6 registry. No ArduPilot change.
@@ -159,13 +160,15 @@ Nucleo copter: text 1446056 (+4080), data 2128, no new warnings.
 - CrashCatcher: `CrashCatcher.h`, `CrashCatcher.cpp` and `hwdef/common/CrashCatcher_armv7m_asm.S` gain an ARMv8-M branch (core-m55.md). Every addition is under `CRASH_CATCHER_ARMV8M`.
 - NOR backend:
   - `CrashDump_nor.cpp` is new. `CrashDump.{h,cpp}` get `AP_CRASHDUMP_NOR_ENABLED` branches (default 0), and the NOR backend excludes the SD and flash backends.
-  - `Storage.cpp` attaches the NOR and runs the upkeep when no line is dirty.
-  - `Util.cpp`: `last_crash_dump_size` comes from the NOR.
-  - `AP_Filesystem_Sys.{h,cpp}` stream `crash_dump.bin` (`SYS_CRASHDUMP_NOR`).
+  - `Storage.cpp` attaches the NOR (the dump header is read there, at boot) and runs the upkeep when no line is dirty.
+  - `Util.cpp`: `last_crash_dump_size` comes from the NOR, so AP_Arming's `ARMING_CRSDP_IGN` check reports the dump unchanged.
+  - `CrashDump_nor.cpp` reads `ARMING_CRSDP_IGN` by name (`AP_Param::get`) once after system initialisation, and sends a GCS warning, as `Util.cpp` already uses AP_Param and GCS. The firmware identity is the app descriptor's `image_crc1`/`image_crc2`, through a weak reference (examples have no descriptor).
+  - `AP_Filesystem_Sys.{h,cpp}` list `crash_dump.bin` with the NOR backend too (`SYS_CRASHDUMP_NOR`), give its size in `stat()` and stream it in `read()`.
 - Polled XSPI for the fault handler:
   - ChibiOS `XSPIv1` gets `wspi_lld_polled_exchange` (no interrupts or OS calls, bounded loops, aborts a busy transfer, restores the idle CR).
   - `WSPIDevice::transfer_polled` (under `HAL_USE_XSPI`).
-  - `AP_FlashIface_MX25UM::fault_program`: page program without the bus lock or sleeping. `wait_ready` counts status reads. Shared program body in `program_unlocked`.
+  - `AP_FlashIface_MX25UM::fault_program`: page program without the bus lock or sleeping. In fault mode `wait_ready` has a DWT CYCCNT deadline (`STM32_SYS_CK`) and pats the watchdog. Shared program body in `program_unlocked`.
+  - `AP_FlashIface_MX25UM::start_erase_offset(offset, size, erasing, failed)`: an overload whose E_FAIL goes to the caller's flag, not to `last_erase_failed()` (storage's).
 - Generator: with `AP_CRASHDUMP_NOR_ENABLED` in the hwdef (app builds, not AP_Periph or the bootloader), `AP_CRASHDUMP_ENABLED` also counts the NOR backend, and waf gets `ENABLE_CRASHDUMP_NOR`. Without it the output is unchanged. waf `chibios.py`: `ENABLE_CRASHDUMP` includes `ENABLE_CRASHDUMP_NOR`, so the handler's assembly is built.
 - Nucleo `hwdef.dat`:
   - `AP_CRASHDUMP_ENABLED 0` is gone.

@@ -121,7 +121,7 @@ Done 2026-12-05 (builds only). `HAL_WITH_MCU_MONITORING` is on for every N6 (`ST
 - Temperature: the N6 has no ADC temperature channel, so it comes from the digital temperature sensor, DTS (RM0486 chapter 33). Sensor 0 runs in continuous 12-bit mode:
   - The sequence is ST's HAL init, config and start: the clock synthesiser makes 4 MHz from hsi_div8; the SDA registers are TIMERR 256, CFGR 0x01 and CR 0x10A.
   - Each 1 kHz tick takes the latest sample if `SMPL_DONE` is set and TYPE/FAULT are clear.
-  - It converts with DS14791 Table 102: T = 59.7 + 204.4 x (N / 4094 - 0.5) - 0.16 x 4 (fclk_ts in MHz).
+  - It converts with DS14791 Table 102: T = 59.7 + 204.4 x (N / 4094 - 0.5) - 0.16 x 4 (fclk_ts in MHz). N is TS_DATA[11:0] at 12-bit resolution (RM0486 33.3.7), so the sample is masked with 0xFFF; the CMSIS `SAMPLE_DATA` mask covers 16 bits.
 - Unverified until the board: the DTS sequence (RM0486 gives no step list, ST's HAL was the source), the fuse value and the plausibility range (hardware-checks.md).
 
 ### RNG (`hwdef/common/board.c`)
@@ -203,7 +203,7 @@ Done 2026-12-05 (ChibiOS `66f44471e` driver, `2ee6a2ea6` platform; builds only, 
   - `init`: RSTEN `66h` + RST `99h`, 40 µs, then RDID `9Fh` until `C2 80 3A` and WIP 0, up to 100 ms (tREADY2 after an interrupted chip erase); warns if WPSEL (OTP) is set.
   - `read`: READ4B `13h`, 1-line, 4-byte address, no dummy (66 MHz limit, we run 50), 4 KB per command.
   - Program: WREN `06h`, RDSR `05h` must show WEL, PP4B `12h` up to the page end (256 B), WIP polled (timeout 1.5 ms = 2 x tPP max), then RDSCUR `2Bh` P_FAIL. Blocking: returns with `delay_us` 0.
-  - Erase: BE4B `DCh` 64 KB (the sector unit, 1024 sectors) or SE4B `21h` 4 KB (`min_erase_size`), after WREN and WEL; non-blocking, delay/timeout 220/4000 ms and 25/800 ms (typical, 2 x max). `is_device_busy` polls WIP and, when a pending erase ends, records RDSCUR E_FAIL (`last_erase_failed()`, also checked by `verify_sector_erase`).
+  - Erase: BE4B `DCh` 64 KB (the sector unit, 1024 sectors) or SE4B `21h` 4 KB (`min_erase_size`), after WREN and WEL; non-blocking, delay/timeout 220/4000 ms and 25/800 ms (typical, 2 x max). `is_device_busy` polls WIP and, when a pending erase ends, records RDSCUR E_FAIL (`last_erase_failed()`, also checked by `verify_sector_erase`). A `start_erase_offset` overload sends E_FAIL to the caller's own flag instead (crash dumps), so the two users of the flash cannot overwrite each other's result.
   - `read_cr2(addr)`: RDCR2 `71h`, read only. Never sent: WRSR, WRCR2, WRSCUR, chip erase (`start_mass_erase` returns false: it would erase the FSBL). XIP returns false.
   - ECC covers 16-byte chunks; programming a chunk twice between erases turns its ECC off until erased (datasheet 12-1). Callers should program whole aligned chunks once.
   - A flash left in octal mode by another tool fails RDID (the reset commands are sent in 1-line only); a power cycle recovers it.

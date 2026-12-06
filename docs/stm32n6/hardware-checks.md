@@ -130,12 +130,17 @@ Design in boot.md (Crash dumps in the NOR), capture in core-m55.md (CrashCatcher
   - With a microSD, `APM/crash_dump.bin` appears and the GCS shows "Saved crash_dump.bin".
   - CrashDebug (`arm-none-eabi-gdb` with `CrashDebug --elf arducopter --dump crash_dump.bin`) shows the faulting PC, LR and stack of the forced fault.
   - `g_crashCatcherArmv8m` reads EXC_RETURN 0xFFFFFFED (FP used) or 0xFFFFFFFD, and MSPLIM and PSPLIM are plausible.
-- [ ] Kept for one boot: on the boot after the dump, the word at 0x3DD0010 changes from 0xFFFFFFFF to `53 45 45 4E` ("SEEN"). On the boot after that, the region is erased again and the file is gone.
+- [ ] Arming check: with the dump present, pre-arm fails with "CrashDump data detected". After `ARMING_CRSDP_IGN` = 1 the vehicle arms with that text as a warning, and the GCS also shows "CrashDump: NOR not ready, no dump this flight".
+- [ ] Kept across boots: power-cycle twice with `ARMING_CRSDP_IGN` = 0. The file is still listed with the same size each time, and the region is not erased (no erase time at boot, header at 0x3DD0000 unchanged).
+- [ ] Acknowledged: set `ARMING_CRSDP_IGN` = 1 and reboot. The console shows "CrashDump: acknowledged, erasing", the region is erased while disarmed, the file disappears, and `ARMING_CRSDP_IGN` reads 0 again a second or so later.
+- [ ] Firmware update: with a dump present, upload a different build. The first boot prints "CrashDump: dump from other firmware, erasing", the file is not listed, and the region is erased.
+- [ ] Watchdog reboot in flight: arm (with `ARMING_CRSDP_IGN` = 1 and an erased region), force a fault. After the watchdog reboot (still armed), `@SYS/crash_dump.bin` is listed right away, and AP_Logger reports it at about 5 s.
 - [ ] ECC: after a dump, CR2 0x800 (ECC status) shows no double-programmed chunk (bit 6) when the dump is read back.
 - [ ] Fault timing: time from fault to reset (scope on a GPIO toggled in `crashdump_nor_start`, or the console). Expected about 1.7 s typical (8670 page programs plus the transfer). The watchdog must not fire before the header is written; with `BRD_OPTIONS` watchdog on, check both.
 - [ ] Fault during NOR activity: force a fault while parameters are being written (loop on a parameter set). The dump is still complete, and the storage loads at the next boot (a cut record is refused and rewritten).
-- [ ] Armed boot: arm right after boot (before the region check ends, about 1.2 s), force a fault: no dump is written (the region was not confirmed erased), and the board resets normally.
-- [ ] ES_28 on the crash reset: after the dump, the ROM boots again (no hang at reset with USB connected).
+- [ ] Fault during a storage block erase: force a fault just after a storage sector switch (a 64 KB erase, up to 2 s). The watchdog does not fire during the wait (it is patted), and the dump follows the erase.
+- [ ] Armed boot: arm right after boot (before the region check ends, about 1.2 s). The GCS shows "CrashDump: NOR not ready, no dump this flight" once (not again until the next arming). Force a fault: no dump is written, and the board resets normally.
+- [ ] ES_28 on the crash reset: after the dump, the ROM boots again (no hang at reset with USB connected), both with the watchdog on (`BRD_OPTIONS`, watchdog reset) and off (`NVIC_SystemReset`).
 
 ## `@SYS/flash.bin`, I2C ES_8, MCU monitoring
 
@@ -143,7 +148,7 @@ Design in boot.md (Crash dumps in the NOR), capture in core-m55.md (CrashCatcher
 - [ ] I2C bus-error recovery (ES_8): run the BMP280 on I2C1 for an hour. `I2C_BUS_ERROR` failures and retries stay at zero; before the fix, spurious BERRs would have shown as retries. With a debugger, a breakpoint on the BERR clear in the I2Cv4 interrupt shows whether spurious BERRs occur at all; transfers in progress complete normally.
 - [ ] MCU temperature: `MCU.MTemp` in the log (and the `MCU_STATUS` MAVLink message) reads room temperature plus a few degrees at idle (25-45 °C on the bench), and rises with load or a warm air blower. Compare against a thermocouple on the package.
 - [ ] VREFINT: `MCU.MVolt` (and `MVmin`/`MVmax`) reads 1.80 V ± 3 % on the Nucleo (VREF+ is VDDA1V8). Log the fuse value: `n6_vrefint_cal` (debugger) should lie in 1640-2000, near 1820; if it fell back to 1820, the fuse read failed (check BSEC SRLOCK and OTPSR).
-- [ ] DTS registers: `DTS_Sensor0->TSSDIFDONER` SMPL_DONE set and `TSSDIFDATAR` changing between reads, with TYPE and FAULT clear.
+- [ ] DTS registers: `DTS_Sensor0->TSSDIFDONER` SMPL_DONE set and `TSSDIFDATAR` changing between reads, with TYPE and FAULT clear and bits 15:12 zero (the code keeps TS_DATA[11:0]).
 
 ## Phase 3 memory (TCM, caches, MPU)
 

@@ -28,7 +28,7 @@ Start here when picking the port up on another machine or in a new session. Stat
 
 ## Build commands
 
-- App: `./waf configure --board Nucleo-N657X0-Q` then `./waf copter`. Text about 1.45 MB (1446056 bytes on 2026-12-05) of the 2048 KB RAM image slot (owner: keep the 2 MB slot for now).
+- App: `./waf configure --board Nucleo-N657X0-Q` then `./waf copter`. Text about 1.45 MB (1446460 bytes on 2026-12-05) of the 2048 KB RAM image slot (owner: keep the 2 MB slot for now).
 - Bootloader: `Tools/scripts/build_bootloaders.py Nucleo-N657X0-Q` writes `Tools/bootloaders/Nucleo-N657X0-Q_bl.bin` (FSBL header included); it leaves `build/` configured as the bootloader.
 - ChibiOS demo: `modules/ChibiOS/demos/STM32/RT-STM32N657X0-NUCLEO144` (`make`; clean it after).
 - M55 CMSIS-DSP libraries (committed; rebuild only to change them): `Tools/scripts/build_cmsis_dsp_lib.py --workdir <scratch folder> cortexM55lfdp_nomve` fetches CMSIS_5 5.6.0 and writes `libraries/AP_GyroFFT/CMSIS_5/lib/libarm_cortexM55lfdp_nomve_math.a` (the scalar fallback); `cortexM55lfdp_mve` fetches CMSIS-DSP v1.18.0, applies `Tools/scripts/build_cmsis_dsp_lib_v1.18.0.patch` and writes `libraries/AP_GyroFFT/CMSIS-DSP` (Helium library and headers). Same compiler, same sha256.
@@ -67,15 +67,16 @@ Every result is from builds; nothing has run on a board yet (the Nucleo was not 
 - Crash dumps done 2026-12-05 (builds and QEMU; README Phase 4, boot.md, core-m55.md):
   - CrashCatcher captures ARMv8-M faults.
   - The dump goes by polled XSPI to the top of the NOR (below, owner decisions).
-  - The ES_28 restore is now before every `NVIC_SystemReset()`.
+  - The ES_28 restore is now before every `NVIC_SystemReset()`, and before the watchdog wait after a dump.
   - QEMU: four faults, all registers checked, pass.
+  - Review fixes (2026-12-05): `crash_dump.bin` was missing from the `@SYS` list on the Nucleo (open, stat and FTP failed); the dump is read at boot and kept across boots as on H7 (below, owner decisions); fault-mode NOR waits use CPU-cycle deadlines at twice the datasheet maximum and pat the watchdog; the crash erase has its own E_FAIL result; one GCS warning per arming while the region is not ready; DTS sample masked to TS_DATA[11:0]; the dumped CONTROL is named `handlerControl`.
 - Board proof for both items in hardware-checks.md.
 - **Next** (owner's order, 2026-12-05):
   1. Gyro FFT on the M55: Helium and scalar done; board proof in hardware-checks.md (Phase 6).
   2. `@SYS/flash.bin`: done.
   3. I2C ES_8 BERR: done.
   4. MCU temperature/VREFINT: done.
-  5. Crash dumps (CrashCatcher on ARMv8-M, dump in the NOR): done; the owner to confirm the region size and the erase strategy.
+  5. Crash dumps (CrashCatcher on ARMv8-M, dump in the NOR): done; the owner to confirm the region size and the dump lifetime.
   6. Ethernet, if a use for it comes up.
   7. Helium notch/LPF, only if board measurements show the fast loop short of time.
   8. USB high speed.
@@ -95,9 +96,10 @@ Every result is from builds; nothing has run on a board yet (the Nucleo was not 
   - The rest, 0x340000-0x3DCFFFF, is free (logs later).
 - Crash dump region details (boot.md, Crash dumps in the NOR):
   - It is now 35 blocks, 0x3DD0000-0x3FFFFFF, for 2.2 MB of RAM regions; 34 would leave 9 KB.
-  - Erase strategy: erase ahead while disarmed; keep a dump for one boot, then erase it.
+  - Lifetime, matching H7 (proposed after review, 2026-12-05): the header is read at boot, so a dump is visible from boot, also after a watchdog reboot in flight. It is kept across boots, and the `ARMING_CRSDP_IGN` pre-arm check fails until the user sets that parameter. It is erased, only while disarmed, when the firmware changes (the header records the image CRCs) or at the first boot after `ARMING_CRSDP_IGN` was set, which AP_Arming then resets to 0. While a dump is kept, a new crash is not recorded, as on H7.
+  - The region is erased ahead while disarmed, so a fault only programs pages.
   - Nothing special applies to the top blocks while BP, TB and WPSEL stay at their defaults.
-  - **For the owner to confirm: the exact size and the erase strategy.**
+  - **For the owner to confirm: the exact size and the lifetime.**
 - Parameter storage 32 KB (`HAL_STORAGE_SIZE 32768`, `HAL_EXTFLASH_STORAGE_SECTOR_BLOCKS 2`), accepting AP_Param's backup copy and so twice the parameter writes (2026-12-05).
 - Parameters live in the NOR permanently; the carrier board has no FRAM (2026-12-05).
 - First bootloader install with STM32CubeProgrammer and the external loader; updates afterwards over USB with `uploader.py`.
@@ -131,7 +133,7 @@ New `StorageBackend::ExtFlash` in `libraries/AP_HAL_ChibiOS/Storage.{h,cpp}`: `A
 
 ## Later
 
-Ethernet (LAN8742A on RMII; N6 MAC is a newer version of the H7's, a bus master needing RIF setup), USB high speed, Phase 6 Helium notch/LPF if the board shows the need (the gyro FFT is on Helium), octal copy in the bootloader and bootloader self-update (optional), the remaining `TODO(N6)` items (ITCM hot-code measurement). Upstream candidates once proven on a board: the FDCAN3 handler mapping fix (`6785198d90`), the DMA3 bugs (forum report), the ALT port VPR fix (ChibiOS `2555d6f2d`; check upstream ChibiOS trunk first). Upstream now, no board needed: the `AP_FlashStorage` last-block fix (fixed in the fork; a record for a last block reaching past the end of storage wiped storage at init; exposed upstream on G4/L4 AP_Periph boards with 800 or 2000 bytes of flash storage, not on the H7 internal-flash boards, whose layouts never reach the end; boot.md, J6), and the `HAL_USE_XSPI` default for non-ChibiOS builds.
+Ethernet (LAN8742A on RMII; N6 MAC is a newer version of the H7's, a bus master needing RIF setup), USB high speed, Phase 6 Helium notch/LPF if the board shows the need (the gyro FFT is on Helium), octal copy in the bootloader and bootloader self-update (optional), the remaining `TODO(N6)` items (ITCM hot-code measurement), the Nucleo hwdef's XSPI2 `DEVSIZE` (31, a 4 GB device, where the 64 MB MX25UM51245G is 25; RM0486 `XSPI_DCR1`, bytes = 2^(DEVSIZE+1); the driver's bounds checks cover the end meanwhile). Upstream candidates once proven on a board: the FDCAN3 handler mapping fix (`6785198d90`), the DMA3 bugs (forum report), the ALT port VPR fix (ChibiOS `2555d6f2d`; check upstream ChibiOS trunk first). Upstream now, no board needed: the `AP_FlashStorage` last-block fix (fixed in the fork; a record for a last block reaching past the end of storage wiped storage at init; exposed upstream on G4/L4 AP_Periph boards with 800 or 2000 bytes of flash storage, not on the H7 internal-flash boards, whose layouts never reach the end; boot.md, J6), and the `HAL_USE_XSPI` default for non-ChibiOS builds.
 
 ## Working conventions
 
