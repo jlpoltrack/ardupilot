@@ -21,11 +21,13 @@ define AP_BOOTLOADER_FLASHING_ENABLED 0
 # app descriptor with CRCs: the bootloader checks the RAM copy before starting it
 define AP_CHECK_FIRMWARE_ENABLED 1
 
-# parameters in the NOR: AP_FlashStorage in two 64 KB blocks at 0x300000, after the app slot
-# (docs/stm32n6/boot.md, NOR layout), through AP_FlashIface_MX25UM on the mx25um device below
+# parameters in the NOR: AP_FlashStorage in two sectors of two 64 KB blocks at 0x300000-0x33FFFF,
+# after the app slot (docs/stm32n6/boot.md, NOR layout), through AP_FlashIface_MX25UM on the mx25um
+# device below. 32 KB of storage, so AP_Param keeps its backup copy (twice the parameter writes)
 define HAL_WITH_EXTFLASH_STORAGE 1
 define HAL_EXTFLASH_STORAGE_OFFSET 0x300000
-define HAL_STORAGE_SIZE 16384
+define HAL_EXTFLASH_STORAGE_SECTOR_BLOCKS 2
+define HAL_STORAGE_SIZE 32768
 # storage thread: a write through the XSPI driver that nests an erase and rewrite needs about 1.2 KB
 define STORAGE_THD_WA_SIZE 2048
 
