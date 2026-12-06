@@ -21,6 +21,13 @@
 
 #if AP_FILESYSTEM_SYS_ENABLED
 
+// crash_dump.bin streamed from an external NOR (AP_HAL_ChibiOS/CrashDump_nor.cpp)
+#if defined(AP_CRASHDUMP_NOR_ENABLED) && AP_CRASHDUMP_NOR_ENABLED
+#define SYS_CRASHDUMP_NOR 1
+#else
+#define SYS_CRASHDUMP_NOR 0
+#endif
+
 class ExpandingString;
 
 class AP_Filesystem_Sys : public AP_Filesystem_Backend
@@ -50,6 +57,9 @@ private:
         bool open;
         uint32_t file_ofs;
         ExpandingString *str;
+#if SYS_CRASHDUMP_NOR
+        uint32_t stream_size;  // crash_dump.bin, read from the NOR
+#endif
     } file[max_open_file];
 };
 

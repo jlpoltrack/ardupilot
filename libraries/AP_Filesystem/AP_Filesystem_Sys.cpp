@@ -31,6 +31,10 @@
 #define AP_CRASHDUMP_FLASH_ENABLED 0
 #endif
 
+#if SYS_CRASHDUMP_NOR
+#include <AP_HAL_ChibiOS/CrashDump.h>
+#endif
+
 extern const AP_HAL::HAL& hal;
 
 #if AP_FILESYSTEM_SYS_FLASH_ENABLED && defined(STM32N6)
@@ -152,6 +156,13 @@ int AP_Filesystem_Sys::open(const char *fname, int flags, bool allow_absolute_pa
         }
     }
 #endif
+#if SYS_CRASHDUMP_NOR
+    // too big for RAM: read() streams it from the NOR
+    r.stream_size = 0;
+    if (strcmp(fname, "crash_dump.bin") == 0) {
+        r.stream_size = crashdump_nor_dump_size();
+    }
+#endif
     if (strcmp(fname, "storage.bin") == 0) {
         // we don't want to store the contents of storage.bin
         // we read directly from the storage driver
@@ -175,7 +186,11 @@ int AP_Filesystem_Sys::open(const char *fname, int flags, bool allow_absolute_pa
     }
 #endif
     
+#if SYS_CRASHDUMP_NOR
+    if (r.str->get_length() == 0 && r.stream_size == 0) {
+#else
     if (r.str->get_length() == 0) {
+#endif
         errno = r.str->has_failed_allocation()?ENOMEM:ENOENT;
         delete r.str;
         r.str = nullptr;
@@ -206,6 +221,17 @@ int32_t AP_Filesystem_Sys::read(int fd, void *buf, uint32_t count)
         return -1;
     }
     struct rfile &r = file[fd];
+#if SYS_CRASHDUMP_NOR
+    if (r.stream_size > 0) {
+        count = MIN(count, r.stream_size - r.file_ofs);
+        if (!crashdump_nor_read(r.file_ofs, (uint8_t *)buf, count)) {
+            errno = EIO;
+            return -1;
+        }
+        r.file_ofs += count;
+        return count;
+    }
+#endif
     count = MIN(count, r.str->get_length() - r.file_ofs);
     memcpy(buf, &r.str->get_string()[r.file_ofs], count);
 
@@ -237,7 +263,11 @@ int32_t AP_Filesystem_Sys::lseek(int fd, int32_t offset, int seek_from)
     }
 
     // special semantics for Sysfs - don't allow seeking outside the file
+#if SYS_CRASHDUMP_NOR
+    if (new_ofs < 0 || new_ofs > (r.stream_size > 0 ? r.stream_size : r.str->get_length())) {
+#else
     if (new_ofs < 0 || new_ofs > r.str->get_length()) {
+#endif
         errno = EINVAL;
         return -1;
     }
