@@ -444,7 +444,8 @@ static bool n6_dts_read(float &temperature)
     if ((sample & (DTS_TSSDIFDATAR_SAMPLE_TYPE | DTS_TSSDIFDATAR_SAMPLE_FAULT)) != 0U) {
         return false;
     }
-    const float eqbs = float(sample & DTS_TSSDIFDATAR_SAMPLE_DATA_Msk) / 4094.0f - 0.5f;
+    // Nbs is TS_DATA[11:0] at 12-bit resolution (RM0486 33.3.7); the CMSIS mask covers 16 bits
+    const float eqbs = float(sample & 0xFFFU) / 4094.0f - 0.5f;
     temperature = 59.7f + 204.4f * eqbs - 0.16f * 4.0f;
     return true;
 }
