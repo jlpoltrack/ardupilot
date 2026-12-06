@@ -33,6 +33,11 @@
 
 extern const AP_HAL::HAL& hal;
 
+#if AP_FILESYSTEM_SYS_FLASH_ENABLED && defined(STM32N6)
+// image bounds in the RAM load region, from common_n657_ram.ld
+extern "C" const uint8_t __firmware_crc_start__, __firmware_crc_end__;
+#endif
+
 struct SysFileList {
     const char* name;
 };
@@ -158,8 +163,14 @@ int AP_Filesystem_Sys::open(const char *fname, int flags, bool allow_absolute_pa
     }
 #if AP_FILESYSTEM_SYS_FLASH_ENABLED
     if (strcmp(fname, "flash.bin") == 0) {
+#if defined(STM32N6)
+        // no internal flash: serve the running RAM image, the same bytes as the .bin
+        void *ptr = (void*)&__firmware_crc_start__;
+        const size_t size = &__firmware_crc_end__ - &__firmware_crc_start__;
+#else
         void *ptr = (void*)0x08000000;
         const size_t size = HAL_PROGRAM_SIZE_LIMIT_KB*1024;
+#endif
         r.str->set_buffer((char*)ptr, size, size);
     }
 #endif
