@@ -21,9 +21,13 @@ define AP_BOOTLOADER_FLASHING_ENABLED 0
 # app descriptor with CRCs: the bootloader checks the RAM copy before starting it
 define AP_CHECK_FIRMWARE_ENABLED 1
 
-# no parameter storage until the NOR backend exists
-define HAL_USE_EMPTY_STORAGE 1
+# parameters in the NOR: AP_FlashStorage in two 64 KB blocks at 0x300000, after the app slot
+# (docs/stm32n6/boot.md, NOR layout), through AP_FlashIface_MX25UM on the mx25um device below
+define HAL_WITH_EXTFLASH_STORAGE 1
+define HAL_EXTFLASH_STORAGE_OFFSET 0x300000
 define HAL_STORAGE_SIZE 16384
+# storage thread: a write through the XSPI driver that nests an erase and rewrite needs about 1.2 KB
+define STORAGE_THD_WA_SIZE 2048
 
 # TODO(N6): not ported yet, see docs/stm32n6/README.md Phase 3
 # no Cortex-M55 CMSIS-DSP library
