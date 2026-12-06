@@ -23,13 +23,29 @@
 #include "hwdef/common/flash.h"
 #include <AP_RAMTRON/AP_RAMTRON.h>
 
+// AP_FlashStorage in two sectors of an external NOR at HAL_EXTFLASH_STORAGE_OFFSET (AP_FlashIface_MX25UM)
+#ifndef HAL_WITH_EXTFLASH_STORAGE
+#define HAL_WITH_EXTFLASH_STORAGE 0
+#endif
+
+#if HAL_WITH_EXTFLASH_STORAGE
+#include <AP_FlashIface/AP_FlashIface_MX25UM.h>
+// 64 KB blocks per sector: 1 holds up to about 30 KB of storage, 2 are needed for 32 KB
+#ifndef HAL_EXTFLASH_STORAGE_SECTOR_BLOCKS
+#define HAL_EXTFLASH_STORAGE_SECTOR_BLOCKS 1
+#endif
+#define CH_EXTFLASH_SECTOR_SIZE (HAL_EXTFLASH_STORAGE_SECTOR_BLOCKS * AP_FlashIface_MX25UM::BLOCK_SIZE)
+#endif
+
 #define CH_STORAGE_SIZE HAL_STORAGE_SIZE
 
 #ifndef HAL_USE_EMPTY_STORAGE
 
 // when using flash storage we use a small line size to make storage
 // compact and minimise the number of erase cycles needed
-#ifdef STORAGE_FLASH_PAGE
+#if HAL_WITH_EXTFLASH_STORAGE
+#define CH_STORAGE_LINE_SHIFT 4
+#elif defined(STORAGE_FLASH_PAGE)
 #if defined(STM32H7XX)
 #define CH_STORAGE_LINE_SHIFT 4
 #else
@@ -54,6 +70,24 @@ static_assert(CH_STORAGE_SIZE % CH_STORAGE_LINE_SIZE == 0,
 #define AP_FLASH_STORAGE_DOUBLE_PAGE 0
 #endif
 
+#if HAL_WITH_EXTFLASH_STORAGE
+#ifdef STORAGE_FLASH_PAGE
+#error "HAL_WITH_EXTFLASH_STORAGE and STORAGE_FLASH_PAGE exclude each other"
+#endif
+#ifndef HAL_EXTFLASH_STORAGE_OFFSET
+#error "HAL_WITH_EXTFLASH_STORAGE needs HAL_EXTFLASH_STORAGE_OFFSET, the NOR offset of the two storage sectors"
+#endif
+// 32-byte records at 32-byte offsets: whole 16-byte ECC chunks, each programmed once per erase
+static_assert(AP_FLASHSTORAGE_TYPE == AP_FLASHSTORAGE_TYPE_H7, "external flash storage needs the H7 record type");
+static_assert(HAL_EXTFLASH_STORAGE_SECTOR_BLOCKS >= 1 && HAL_EXTFLASH_STORAGE_SECTOR_BLOCKS <= 4, "1 to 4 blocks per sector");
+static_assert(HAL_EXTFLASH_STORAGE_OFFSET % AP_FlashIface_MX25UM::BLOCK_SIZE == 0, "storage starts on a block");
+static_assert(HAL_EXTFLASH_STORAGE_OFFSET <= AP_FlashIface_MX25UM::FLASH_SIZE - 2 * CH_EXTFLASH_SECTOR_SIZE,
+              "storage sectors inside the flash");
+// a sector holds the 96-byte header, a full rewrite of storage, the reserve for the next one and a record
+static_assert(96 + (2 * ((HAL_STORAGE_SIZE + 29) / 30) + 1) * 32 <= CH_EXTFLASH_SECTOR_SIZE,
+              "HAL_STORAGE_SIZE too large for the sector size");
+#endif
+
 class ChibiOS::Storage : public AP_HAL::Storage {
 public:
     void init() override {}
@@ -71,7 +105,10 @@ private:
         FRAM,
         Flash,
         SDCard,
+        ExtFlash,
     };
+    // AP_FlashStorage backend of this build: internal flash pages or external NOR blocks
+    static constexpr StorageBackend _flash_type = HAL_WITH_EXTFLASH_STORAGE ? StorageBackend::ExtFlash : StorageBackend::Flash;
     StorageBackend _initialisedType = StorageBackend::None;
     void _storage_create(void);
     void _storage_open(void);
@@ -91,9 +128,18 @@ private:
     uint32_t _last_re_init_ms;
     uint32_t _last_empty_ms;
 
-#ifdef STORAGE_FLASH_PAGE
+#if HAL_WITH_EXTFLASH_STORAGE
+    AP_FlashIface_MX25UM _extflash;
+    bool _extflash_addr(uint8_t sector, uint32_t offset, uint32_t length, uint32_t &addr) const;
+    bool _extflash_program(uint32_t addr, const uint8_t *data, uint16_t length);
+    bool _extflash_erase(uint8_t sector);
+#endif
+
+#if defined(STORAGE_FLASH_PAGE) || HAL_WITH_EXTFLASH_STORAGE
     AP_FlashStorage _flash{_buffer,
-#if AP_FLASH_STORAGE_DOUBLE_PAGE
+#if HAL_WITH_EXTFLASH_STORAGE
+            CH_EXTFLASH_SECTOR_SIZE,
+#elif AP_FLASH_STORAGE_DOUBLE_PAGE
             stm32_flash_getpagesize(STORAGE_FLASH_PAGE)*2,
 #else
             stm32_flash_getpagesize(STORAGE_FLASH_PAGE),
