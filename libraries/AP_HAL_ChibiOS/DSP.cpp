@@ -91,6 +91,9 @@ DSP::FFTWindowStateARM::FFTWindowStateARM(uint16_t window_size, uint16_t sample_
     // it's important not to use arm_rfft_fast_init_f32() as this links all of the twiddle tables
     // by being selective we save 70k in text space
 
+#if HAL_DSP_HELIUM
+    _fft_instance.init(window_size);
+#else
     switch (window_size) {
     case 32:
         arm_rfft_32_fast_init_f32(&_fft_instance);
@@ -114,10 +117,12 @@ DSP::FFTWindowStateARM::FFTWindowStateARM(uint16_t window_size, uint16_t sample_
         break;
 #endif
     }
+#endif // HAL_DSP_HELIUM
 }
 
 DSP::FFTWindowStateARM::~FFTWindowStateARM() {}
 
+#if !HAL_DSP_HELIUM
 extern "C" {
     void stage_rfft_f32(arm_rfft_fast_instance_f32 *S, float32_t *p, float32_t *pOut);
     void arm_cfft_radix8by2_f32(arm_cfft_instance_f32 *S, float32_t *p1);
@@ -125,6 +130,7 @@ extern "C" {
     void arm_radix8_butterfly_f32(float32_t *pSrc, uint16_t fftLen, const float32_t *pCoef, uint16_t twidCoefModifier);
     void arm_bitreversal_32(uint32_t *pSrc, const uint16_t bitRevLen, const uint16_t *pBitRevTable);
 }
+#endif
 
 // step 1: filter the incoming samples through a Hanning window
 void DSP::step_hanning(FFTWindowStateARM* fft, FloatBuffer& samples, uint16_t advance)
@@ -144,6 +150,11 @@ void DSP::step_hanning(FFTWindowStateARM* fft, FloatBuffer& samples, uint16_t ad
 // step 2: guts of complex fft processing
 void DSP::step_arm_cfft_f32(FFTWindowStateARM* fft)
 {
+#if HAL_DSP_HELIUM
+    TIMER_START(_arm_cfft_f32_timer);
+    fft->_fft_instance.cfft(fft->_freq_bins);
+    TIMER_END(_arm_cfft_f32_timer);
+#else
     arm_cfft_instance_f32 *Sint = &(fft->_fft_instance.Sint);
     Sint->fftLen = fft->_fft_instance.fftLenRFFT / 2;
 
@@ -174,6 +185,7 @@ void DSP::step_arm_cfft_f32(FFTWindowStateARM* fft)
     }
 
     TIMER_END(_arm_cfft_f32_timer);
+#endif // HAL_DSP_HELIUM
 }
 
 // step 3: reverse the bits of the output
@@ -187,7 +199,11 @@ void DSP::step_bitreversal(FFTWindowStateARM* fft)
     // 256  - 10us F7, 20us F4, 5us H7
     // 512  - 22us F7, 54us F4, 15us H7
     // 1024 - 42us F7,          15us H7
+#if HAL_DSP_HELIUM
+    fft->_fft_instance.bitreversal(fft->_freq_bins);
+#else
     arm_bitreversal_32((uint32_t *)fft->_freq_bins, fft->_fft_instance.Sint.bitRevLength, fft->_fft_instance.Sint.pBitRevTable);
+#endif
 
     TIMER_END(_bitreversal_timer);
 }
@@ -204,7 +220,11 @@ void DSP::step_stage_rfft_f32(FFTWindowStateARM* fft)
     // 512  - 35us F7, 71us F4, 17us H7
     // 1024 - 76us F7,          33us H7
     // this does not work in place => _freq_bins AND _rfft_data needed
+#if HAL_DSP_HELIUM
+    fft->_fft_instance.stage_rfft(fft->_freq_bins, fft->_rfft_data);
+#else
     stage_rfft_f32(&fft->_fft_instance, fft->_freq_bins, fft->_rfft_data);
+#endif
 
     TIMER_END(_stage_rfft_f32_timer);
 }

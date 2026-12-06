@@ -100,7 +100,8 @@ mcu = {
     # boards enable USB with USB_OTG1 in hwdef.dat
     'USB_OTG1_DEDICATED_PINS': True,
 
-    # Cortex-M55 with hardware double precision, Helium (MVE) off for bring-up
+    # Cortex-M55 with hardware double precision, Helium (MVE) off except for the gyro FFT
+    # (AP_HAL_ChibiOS/DSP_Helium.cpp, HAL_DSP_HELIUM)
     'CORTEX': 'cortex-m55',
     'CPU_FLAGS': '-mcpu=cortex-m55+nomve -mfloat-abi=hard',
 

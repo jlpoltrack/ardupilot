@@ -21,7 +21,10 @@
 
 #if HAL_WITH_DSP
 
+#include "DSP_Helium.h"
+#if !HAL_DSP_HELIUM
 #include <arm_math.h>
+#endif
 
 #define DEBUG_FFT   0
 
@@ -44,7 +47,11 @@ public:
 
     private:
         // underlying CMSIS data structure for FFT analysis
+#if HAL_DSP_HELIUM
+        HeliumRFFT _fft_instance;
+#else
         arm_rfft_fast_instance_f32 _fft_instance;
+#endif
     };
 
 protected:

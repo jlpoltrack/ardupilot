@@ -1380,6 +1380,11 @@ class ChibiOSHWDef(hwdef.HWDef):
                 self.env_vars['CPU_FLAGS'].append('-DARM_MATH_CM4')
             elif cortex == 'cortex-m7':
                 self.env_vars['CPU_FLAGS'].append('-DARM_MATH_CM7')
+            elif cortex == 'cortex-m55':
+                # gyro FFT on Helium (AP_HAL_ChibiOS/DSP_Helium.cpp, CMSIS-DSP v1.18.0), or on the
+                # scalar CMSIS_5 5.6.0 library with "define HAL_DSP_HELIUM 0" in hwdef.dat
+                self.env_vars['DSP_HELIUM'] = int(self.intdefines.get('HAL_DSP_HELIUM', 1))
+                f.write('#ifndef HAL_DSP_HELIUM\n#define HAL_DSP_HELIUM 1\n#endif\n')
 
         if not self.mcu_series.startswith("STM32F1") and not self.is_bootloader_fw():
             self.env_vars['CPU_FLAGS'].append('-u_printf_float')
