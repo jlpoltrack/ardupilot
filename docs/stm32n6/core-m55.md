@@ -30,6 +30,7 @@ FPDSCR resets to 0x00040000 (LTPSIZE = 4, no tail predication; PM 6.12.2, 6.12.6
 - Kernel IRQ priorities 1..14 in the N6 mcuconf: ALT reserves 15 for PendSV. ALT pends PendSV at every ISR exit (one extra exception per interrupt; cost unmeasured).
 - Stack overflow (owner, 2026-12-04: keep ArduPilot's non-fatal report): done. New ALT option `PORT_ENABLE_THREAD_PSPLIM`; ArduPilot sets it FALSE, so thread PSPLIM is 0 and, with `CH_DBG_ENABLE_STACK_CHECK`, a software check calls `CH_CFG_STACK_OVERFLOW_HOOK` at voluntary switches (`port_switch`) and at preemption (`__port_schedule_next`, which ARMv7-M's check also covers since it preempts through `port_switch`). Passes an intentional overflow test on QEMU. As on ARMv7-M, an overflow that unwinds before the next switch is not seen, and the hook runs with the kernel locked (on preemption: inside PendSV).
 - `mpu_v8m.h` defects fixed (`c7b30742d`): `MPU_REGION_8..15` were all 7; `mpuEnable` now sets MEMFAULTENA, `mpuDisable` clears `MPU->CTRL`. `PORT_IRQ_ATTRIBUTES` added in the same commit.
+- VPR (fixed 2026-12-05, ChibiOS `2555d6f2d`): with MVE implemented the word after FPSCR in the extended frame is VPR (PM0273 Figure 18), and exception return loads it whatever the code was compiled for. `PORT_SETUP_CONTEXT` left it unset, so with `CH_DBG_FILL_THREADS` a thread started with VPR 0x55555555 (MASK01/MASK23 nonzero: inside a VPT block); now zeroed with FPSCR. `struct port_extctx` still calls it `reserved` (upstream name). Running threads keep VPR: preemption uses the hardware frame, and GCC treats VPR as call-clobbered, so voluntary switches need not save it (README Phase 6).
 - `USB_Debug.cpp:909-965` reads `ctx.sp`/`port_intctx`: rewrite for ALT's `ctx.regs`, or disable for N6.
 - Open: CONTROL.SFPA handling in secure state (ALT writes CONTROL with SFPA clear) was not analysed; `svc` with PRIMASK set escalates to HardFault on v8-M (unverified).
 
@@ -57,7 +58,7 @@ FPDSCR resets to 0x00040000 (LTPSIZE = 4, no tail predication; PM 6.12.2, 6.12.6
 
 ## Flags and toolchain
 
-- Hard-coded today: ARMv7-M `port.mk` (`HC/chibios_board.mk:116`), `-mfpu=fpv4-sp-d16` default (`HC/chibios_common.mk:32-34`), CrashCatcher ARMv7-M asm, DSP libs for M4/M7, `ARM_MATH_CM4/CM7` only (`chibios_hwdef.py:1313-1319`).
+- Hard-coded today: ARMv7-M `port.mk` (`HC/chibios_board.mk:116`), `-mfpu=fpv4-sp-d16` default (`HC/chibios_common.mk:32-34`), CrashCatcher ARMv7-M asm, DSP libs for M4/M7 (scalar M55 library added 2026-12-05, README Phase 6), `ARM_MATH_CM4/CM7` only (`chibios_hwdef.py:1313-1319`).
 - Needed: `-mcpu=cortex-m55 -mfloat-abi=hard` (no `-mfpu`), `HAL_HAVE_HARDWARE_DOUBLE`. Use `+nomve` for bring-up.
 - Both compilers work (checked 2026-12-04): local GCC 15.3.1 and ArduPilot's pinned GCC 10.2.1 (10-2020-q4-major, `install-prereqs-mac.sh`) accept `-mcpu=cortex-m55+nomve -mfloat-abi=hard`, both use multilib `thumb/v8-m.main+dp/hard` (generic v8-M), and the GCC 10 build of the QEMU kernel test passes.
 - Size, ArduCopter, GCC 15.3 vs 10.2: CubeOrange flash 1636708 vs 1652544 B (-15836, -0.96%), MatekF405 858764 vs 866948 B (-8184, -0.94%); RAM within 24 B. GCC 15 adds 6 `-Woverloaded-virtual` warnings (`AP_HAL/RCOutput.h:183`) and 2 linker warnings (libm `.note.GNU-stack`, RWX LOAD segment); GCC 10 gives none.

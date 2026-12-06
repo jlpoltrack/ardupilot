@@ -1,6 +1,6 @@
 # STM32N6 port: handoff
 
-Start here when picking the port up on another machine or in a new session. State as of 2026-12-05, after Phase 4 job J6 (Phase 4 software done).
+Start here when picking the port up on another machine or in a new session. State as of 2026-12-05, after Phase 4 job J6 (Phase 4 software done) and the scalar gyro FFT (Phase 6, first step).
 
 ## Read first
 
@@ -30,6 +30,8 @@ Start here when picking the port up on another machine or in a new session. Stat
 - App: `./waf configure --board Nucleo-N657X0-Q` then `./waf copter`. Text about 1.39 MB of the 2048 KB RAM image slot (owner: keep the 2 MB slot for now).
 - Bootloader: `Tools/scripts/build_bootloaders.py Nucleo-N657X0-Q` writes `Tools/bootloaders/Nucleo-N657X0-Q_bl.bin` (FSBL header included); it leaves `build/` configured as the bootloader.
 - ChibiOS demo: `modules/ChibiOS/demos/STM32/RT-STM32N657X0-NUCLEO144` (`make`; clean it after).
+- M55 CMSIS-DSP library (committed; rebuild only to change it): `Tools/scripts/build_cmsis_dsp_lib.py --workdir <scratch folder> cortexM55lfdp_nomve` fetches CMSIS_5 5.6.0 and writes `libraries/AP_GyroFFT/CMSIS_5/lib/libarm_cortexM55lfdp_nomve_math.a`; same compiler, same sha256.
+- After a ChibiOS change outside `os/hal` (the kernel port, `os/common`): waf neither rebuilds `libch.a` nor relinks; run `./waf clean` or delete `build/<board>/modules/ChibiOS/libch.a`, `build/<board>/unpatched/arducopter` and `build/<board>/bin/arducopter` (found 2026-12-05).
 - Dev boot on hardware (no flash boot yet): `Tools/scripts/stm32n6_devboot_load.sh` (TCM split, AXISRAM3-7 power-up, load at 0x34200000, start).
 
 ## Checks every job ran (redo them)
@@ -54,7 +56,8 @@ Every result is from builds; nothing has run on a board yet (the Nucleo was not 
   - J5 done (builds only): the boot flow, below and boot.md (Boot flow); its board proof is in hardware-checks.md (Phase 4, boot flow) and is the first thing to run on the Nucleo. Review fixes (2026-12-05): ES_28 puts RTCSEL to LSI (0x2) with LSI running instead of 0; interrupts off before the jump turns off the APB clocks (TIM2 tick); `uploader.py` waits 70 s for the Nucleo's erase; the XSPI1 abort waits for BUSY = 0; `--boot-delay` unsupported (boot.md).
   - J6 done (builds only): parameter storage in the NOR, below and boot.md (Parameter storage in the NOR); board proof in hardware-checks.md (Phase 4, J6), to run after the J5 list.
   - J6 review fixes (2026-12-05): the `AP_FlashStorage` last-block defect fixed (upstream candidate), 32 KB storage in four NOR blocks (owner), at most three storage re-inits per boot (boot.md, Parameter storage in the NOR).
-- **Next** (owner's order, 2026-12-05): (1) gyro FFT on the M55 (CMSIS-DSP for Cortex-M55 with Helium; the N6 has no FFT today, `HAL_GYROFFT_ENABLED 0`); (2) `@SYS/flash.bin` reading 0x08000000; (3) I2C ES_8 BERR; (4) MCU temperature/VREFINT; (5) Ethernet, if a use for it comes up; (6) Helium notch/LPF only if board measurements show the fast loop short of time; (7) USB high speed; (8) bootloader octal copy and self-update.
+- Phase 6, gyro FFT without Helium done 2026-12-05 (builds only; README Phase 6): a scalar CMSIS-DSP library for `cortex-m55+nomve` built from CMSIS_5 5.6.0 (the release of the M4/M7 libraries) by `Tools/scripts/build_cmsis_dsp_lib.py`, linked by waf, FFT on in the Nucleo hwdef (copter text +25792). Helium not done: findings and plan in README Phase 6 (needs CMSIS-DSP v1.18-era sources, a `DSP.cpp` Helium path, a QEMU numeric check and board timing). Found on the way and fixed: the ALT port started each new thread with VPR 0x55555555 (inside a VPT block), on the `+nomve` build too (ChibiOS `2555d6f2d`, core-m55.md). Board proof in hardware-checks.md (Phase 6).
+- **Next** (owner's order, 2026-12-05): (1) gyro FFT on the M55: scalar done, the board run decides whether Helium is needed (hardware-checks.md, Phase 6); (2) `@SYS/flash.bin` reading 0x08000000; (3) I2C ES_8 BERR; (4) MCU temperature/VREFINT; (5) Ethernet, if a use for it comes up; (6) Helium notch/LPF only if board measurements show the fast loop short of time; (7) USB high speed; (8) bootloader octal copy and self-update.
 - The branch builds SITL again (J6 fixed a `-Wundef` break from J2/J3 in `WSPIDevice.h`).
 
 ## Owner decisions in force
@@ -95,7 +98,7 @@ New `StorageBackend::ExtFlash` in `libraries/AP_HAL_ChibiOS/Storage.{h,cpp}`: `A
 
 ## Later
 
-Ethernet (LAN8742A on RMII; N6 MAC is a newer version of the H7's, a bus master needing RIF setup), USB high speed, Phase 6 Helium (gyro FFT first, then notch/LPF), octal copy in the bootloader and bootloader self-update (optional), the remaining `TODO(N6)` items (MCU temperature/VREFINT, I2C ES_8 BERR, ITCM hot-code measurement, `@SYS/flash.bin` reading 0x08000000). Upstream candidates once proven on a board: the FDCAN3 handler mapping fix (`6785198d90`), the DMA3 bugs (forum report). Upstream now, no board needed: the `AP_FlashStorage` last-block fix (fixed in the fork; a record for a last block reaching past the end of storage wiped storage at init; exposed upstream on G4/L4 AP_Periph boards with 800 or 2000 bytes of flash storage, not on the H7 internal-flash boards, whose layouts never reach the end; boot.md, J6), and the `HAL_USE_XSPI` default for non-ChibiOS builds.
+Ethernet (LAN8742A on RMII; N6 MAC is a newer version of the H7's, a bus master needing RIF setup), USB high speed, Phase 6 Helium (gyro FFT if the scalar one is short of time, then notch/LPF), octal copy in the bootloader and bootloader self-update (optional), the remaining `TODO(N6)` items (MCU temperature/VREFINT, I2C ES_8 BERR, ITCM hot-code measurement, `@SYS/flash.bin` reading 0x08000000). Upstream candidates once proven on a board: the FDCAN3 handler mapping fix (`6785198d90`), the DMA3 bugs (forum report), the ALT port VPR fix (ChibiOS `2555d6f2d`; check upstream ChibiOS trunk first). Upstream now, no board needed: the `AP_FlashStorage` last-block fix (fixed in the fork; a record for a last block reaching past the end of storage wiped storage at init; exposed upstream on G4/L4 AP_Periph boards with 800 or 2000 bytes of flash storage, not on the H7 internal-flash boards, whose layouts never reach the end; boot.md, J6), and the `HAL_USE_XSPI` default for non-ChibiOS builds.
 
 ## Working conventions
 

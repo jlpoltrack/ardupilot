@@ -20,7 +20,7 @@ Model on `STM32H730xx.py` (external-flash-only). Holds: `build` (STARTUP_MK, PLA
 
 ## `Tools/ardupilotwaf/`
 
-- `chibios.py:604-625` globs `hwdef/common/CrashCatcher_armv7m_asm.S`; `:904-912` DSP libs M4/M7 only; `:829` USB debug H7 only; `:189-480` external-flash image split and signing (reusable).
+- `chibios.py:604-625` globs `hwdef/common/CrashCatcher_armv7m_asm.S`; `:904-912` DSP libs M4/M7 only (cortex-m55 added in Phase 6); `:829` USB debug H7 only; `:189-480` external-flash image split and signing (reusable).
 - `boards.py:1252-1330`: flags come from the hwdef; boards need no registration.
 
 ## `H/common/`
@@ -51,7 +51,13 @@ Hooks the copter build for `Nucleo-N657X0-Q` uses. Everything is keyed on the MC
 - `H/common/`: `mcuconf.h` includes `stm32n6_mcuconf.h`; `board.c` sets up ports N-Q and enables GPIO clocks on AHB4; `watchdog.c` reads the reset cause from `RCC->RSR`; `stm32_util.c/.h` count N6 as a GPIOv2 family.
 - Libraries: `GPIO.cpp/.h` and `UARTDriver.cpp` count N6 in the GPIOv2 and USARTv3 family lists (pin mode save and restore, inversion and swap options).
 - ChibiOS: `STM32_SYS_CK` and `STM32_CORE_CK` in the N6 `hal_lld.h` (both the CPU clock); `SystemCoreClock` as initialized data, for `sysperf.c`.
-- Switched off in the board hwdef: crash dump (`AP_CRASHDUMP_ENABLED 0`; CrashCatcher's assembly is ARMv7-M, and the generator would turn the flash backend on by default from `FLASH_SIZE_KB` 2048), gyro FFT (`HAL_GYROFFT_ENABLED 0`; `chibios.py` links a CMSIS-DSP library only for cortex-m4 and cortex-m7).
+- Switched off in the board hwdef: crash dump (`AP_CRASHDUMP_ENABLED 0`; CrashCatcher's assembly is ARMv7-M, and the generator would turn the flash backend on by default from `FLASH_SIZE_KB` 2048). The gyro FFT was off too until Phase 6.
+- Gyro FFT (Phase 6, 2026-12-05, builds only; README Phase 6):
+  - `libraries/AP_GyroFFT/CMSIS_5/lib/libarm_cortexM55lfdp_nomve_math.a`: CMSIS_5 5.6.0 DSP sources (the release of the existing headers and of Arm's M4/M7 libraries) built for `-mcpu=cortex-m55+nomve -mfloat-abi=hard` by `Tools/scripts/build_cmsis_dsp_lib.py` (fetches the pinned tag, Arm's GCC project options, reproducible; rerun it with `--workdir <scratch folder> cortexM55lfdp_nomve` after changing a flag). The CMSIS_5 README records where each library comes from.
+  - waf `chibios.py`: `DSP_LIBS['cortex-m55']` copies it to `libDSP.a`, as for M4/M7. Keyed on `CORTEX` only: a Helium library would need the key to look at the CPU flags too.
+  - Nucleo hwdef: `HAL_GYROFFT_ENABLED 0` removed, so the default (program size limit above 1024 KB) turns it on. `AP_HAL_ChibiOS/DSP.cpp` unchanged: the 5.6.0 scalar internals it calls are in the library with the signatures it declares.
+  - Left keyed on `STM32H7` in shared code, so the N6 gets F4/F7 FFT limits: window up to 256 and default 32 with overlap 0.5 (`AP_GyroFFT.cpp:38-50, 220`), the 512/1024 tables (`DSP.cpp:107`), `HAL_HNF_MAX_FILTERS` 30 rather than 78 (`AP_HAL_Boards.h:330-342`; harmonic notch, not FFT, but tracking feeds it). Widen after the board shows the CPU time.
+  - ChibiOS (`2555d6f2d`): the ALT port zeroes VPR in a new thread's frame (core-m55.md).
 - SPI and I2C (2026-12-05, details in peripherals.md):
   - `SPIDevice.cpp`: v2 API path under `HAL_LLD_SELECT_SPI_V2` (set by the ChibiOS N6 platform only): CFG1/CFG2 as H7, `data_cb`/`error_cb`, waits through `spi_wait_S()` = `spiSynchronizeS()`, and aborts on any non-OK result. v1 platforms compile to the same code.
   - `I2CDevice.cpp`: `HAL_I2C_N6_100/400_TIMINGR` (64 MHz kernel clock, build check), N6 branches in the bus and device constructors, SMBus via CR1.

@@ -176,3 +176,15 @@ Values and sources in peripherals.md (USB and FDCAN).
 - [ ] FDCAN kernel clock: `RCC_IC19CFGR` reads IC19SEL 0 (PLL1) and IC19INT 14, `RCC_DIVENR.IC19EN` 1, `RCC_CCIPR3.FDCANSEL` 2; bit timing at 1 Mbit/s matches 80 MHz (scope on PH2, or a second node).
 - [ ] FDCAN1 without a transceiver: set `CCCR.TEST` and `TEST.LBCK` (internal loopback, with `CCCR.MON` for no TX pin activity) from a debugger or a test build; a frame sent is received in RX FIFO0, and the IT0/IT1 interrupts (`Vector310/314`) fire.
 - [ ] FDCAN1 on a bus: a transceiver on PD0 (RX, Arduino D2) and PH2 (TX, Morpho) with a DroneCAN node: node seen, CAN FD frames at the default bitrates.
+
+## Phase 6 (gyro FFT)
+
+Scalar CMSIS-DSP for the M55 (README Phase 6); nothing has run yet, not even on QEMU. Needs a gyro (the ICM-42688 on SPI5).
+
+- [ ] VPR at thread start (ChibiOS `2555d6f2d`): break in a newly created thread's entry (`__port_thread_start`) and read VPR (`info registers vpr` in GDB, or `VMRS r0, VPR` in a test build): 0, not 0x55555555. Optional negative test on the old ChibiOS commit `2ee6a2ea6` shows what a thread does in a VPT block.
+- [ ] FFT starts: `FFT_ENABLE` 1, reboot; no "Failed to allocate" or "FFT self-test failed" message, and `FFT_WINDOW_SIZE` 32 (the default here) passes the arming self-test.
+- [ ] Log messages: `FTN1` (average peak `PkAvg`, bandwidth, SNR, health, cycle time `Tc`) and `FTN2` (per-peak frequency, bandwidth, SNR, energy) appear in the log: Copter writes them at 10 Hz with the CTUN bit of `LOG_BITMASK`, at loop rate with bit 21 (FTN_FAST). (`FTN3` is SITL-only.)
+- [ ] Known frequency: drive one motor (prop off) at fixed throttle, or hold a vibration source of known frequency against the board, and compare `FTN1.PkAvg` with the frequency from ESC telemetry or a tachometer; within one bin (sample rate / window size).
+- [ ] Notch tracks: `INS_HNTCH_ENABLE` 1, `INS_HNTCH_MODE` 4 (Dynamic FFT), `INS_HNTCH_REF` 1; the notch centre in the log follows `FTN1` as the motor speed changes.
+- [ ] CPU time, scalar: `FTN1.Tc` (one frame's analysis, µs) for each window size; then build with `DEBUG_FFT 1` (`AP_HAL_ChibiOS/DSP.h`) and record the per-step timers for windows 32, 64, 128, 256 next to the H7 figures in `DSP.cpp`'s comments; record the fast-loop load (`PM` messages: `NLon`, `MaxT`, `Load`) with FFT on and off. Decide from these whether to raise the N6 limits to H7's (window 512/1024, default 64, overlap 0.75).
+- [ ] Only if Helium is built later (README Phase 6 plan): the same per-step timers and fast-loop load with the Helium path, and the FFT output of a recorded gyro window compared between scalar and Helium.
