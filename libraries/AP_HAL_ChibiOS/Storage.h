@@ -129,6 +129,8 @@ private:
     uint32_t _last_empty_ms;
 
 #if HAL_WITH_EXTFLASH_STORAGE
+    // re-initialisations after write failures this boot; _flash_failed stops writes past the limit
+    uint8_t _extflash_re_inits;
     AP_FlashIface_MX25UM _extflash;
     bool _extflash_addr(uint8_t sector, uint32_t offset, uint32_t length, uint32_t &addr) const;
     bool _extflash_program(uint32_t addr, const uint8_t *data, uint16_t length);

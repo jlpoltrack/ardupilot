@@ -342,6 +342,8 @@ void Storage::_flash_load(void)
     if (!ok || !_flash.init()) {
         AP_HAL::panic("Unable to init flash storage");
     }
+    // re-inits after write failures are spaced 5 s apart, counted from here
+    _last_re_init_ms = AP_HAL::millis();
     // ECC status of the reads since the reset (CR2 0x800 ECCFS, bit 6: a chunk programmed twice)
     uint8_t ecc;
     if (_extflash.read_cr2(0x800, ecc) && (ecc & 0x70) != 0) {
@@ -364,12 +366,23 @@ void Storage::_flash_load(void)
 #endif
 }
 
+#if HAL_WITH_EXTFLASH_STORAGE
+#include <AP_InternalError/AP_InternalError.h>
+// each re-init erases both sectors before the rewrite: limit them per boot
+#define EXTFLASH_MAX_RE_INITS 3
+#endif
+
 /*
   write one storage line. This also updates _dirty_mask.
 */
 bool Storage::_flash_write(uint16_t line)
 {
 #if defined(STORAGE_FLASH_PAGE) || HAL_WITH_EXTFLASH_STORAGE
+#if HAL_WITH_EXTFLASH_STORAGE
+    if (_flash_failed) {
+        return false;
+    }
+#endif
     EXPECT_DELAY_MS(1);
     return _flash.write(line*CH_STORAGE_LINE_SIZE, CH_STORAGE_LINE_SIZE);
 #else
@@ -417,11 +430,20 @@ bool Storage::_flash_write_data(uint8_t sector, uint32_t offset, const uint8_t *
         }
         hal.scheduler->delay(1);
     }
-    if (_flash_erase_ok()) {
-        // write errors while disarmed (e.g. a record half-programmed at a power loss): erase and re-write all
+    if (_flash_erase_ok() && !_flash_failed) {
+        // write errors while disarmed (e.g. a record half-programmed at a power loss): erase and re-write
+        // all. A power loss between the erase and the rewrite loses storage, so at most a few per boot
         uint32_t now = AP_HAL::millis();
         if (now - _last_re_init_ms > 5000) {
             _last_re_init_ms = now;
+            if (_extflash_re_inits >= EXTFLASH_MAX_RE_INITS) {
+                // persistent fault: stop writing; the dirty lines keep storage unhealthy
+                _flash_failed = true;
+                ::printf("Storage: NOR writes keep failing, writes stopped\n");
+                INTERNAL_ERROR(AP_InternalError::error_t::flow_of_control);
+                return false;
+            }
+            _extflash_re_inits++;
             bool ok = _flash.re_initialise();
             ::printf("Storage: failed at %u:%u for %u - re-init %u\n",
                      (unsigned)sector, (unsigned)offset, (unsigned)length, (unsigned)ok);
