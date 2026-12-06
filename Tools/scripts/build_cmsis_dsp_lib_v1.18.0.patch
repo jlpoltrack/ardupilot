@@ -1,0 +1,96 @@
+diff --git b/Include/arm_fft_stages_mve.h b/Include/arm_fft_stages_mve.h
+new file mode 100644
+index 0000000..c46f4fa
+--- /dev/null
++++ b/Include/arm_fft_stages_mve.h
+@@ -0,0 +1,46 @@
++/******************************************************************************
++ * @file     arm_fft_stages_mve.h
++ * @brief    Helium stages of arm_rfft_fast_f32, for running the FFT step by step
++ ******************************************************************************/
++/*
++ * Added by ArduPilot to CMSIS-DSP v1.18.0 (SPDX-License-Identifier: Apache-2.0).
++ *
++ * arm_rfft_fast_f32() (forward) is, with ARM_MATH_MVEF:
++ *   arm_cfft_f32(&S->Sint, p, 0, 0);   complex FFT without bit reversal
++ *   arm_bitreversal_32_mve((uint32_t *)p, S->Sint.bitRevLength, S->Sint.pBitRevTable);
++ *   stage_rfft_f32(S, p, pOut);        real FFT from the complex one
++ * Upstream, both functions below are static (or static inline).
++ */
++
++#ifndef ARM_FFT_STAGES_MVE_H_
++#define ARM_FFT_STAGES_MVE_H_
++
++#include "arm_math_types.h"
++#include "dsp/transform_functions.h"
++
++#ifdef   __cplusplus
++extern "C"
++{
++#endif
++
++#if defined(ARM_MATH_MVEF) && !defined(ARM_MATH_AUTOVECTORIZE)
++
++/* in-place bit reversal of 64-bit complex values, Helium gather/scatter */
++void arm_bitreversal_32_mve(
++        uint32_t * pSrc,
++  const uint16_t   bitRevLen,
++  const uint16_t * pBitRevTab);
++
++/* real FFT output (pOut, fftLenRFFT floats) from the complex FFT in p; not in place */
++void stage_rfft_f32(
++  const arm_rfft_fast_instance_f32 * S,
++  const float32_t * p,
++        float32_t * pOut);
++
++#endif
++
++#ifdef   __cplusplus
++}
++#endif
++
++#endif /* ARM_FFT_STAGES_MVE_H_ */
+diff --git a/Source/TransformFunctions/arm_cfft_f32.c b/Source/TransformFunctions/arm_cfft_f32.c
+index 8c81d38..28bab1a 100755
+--- a/Source/TransformFunctions/arm_cfft_f32.c
++++ b/Source/TransformFunctions/arm_cfft_f32.c
+@@ -37,6 +37,7 @@
+ #include "arm_helium_utils.h"
+ #include "arm_vec_fft.h"
+ #include "arm_mve_tables.h"
++#include "arm_fft_stages_mve.h"
+ 
+ 
+ static float32_t arm_inverse_fft_length_f32(uint16_t fftLen)
+@@ -587,6 +588,15 @@ ARM_DSP_ATTRIBUTE void arm_cfft_f32(
+         }
+ }
+ 
++/* ArduPilot: the Helium bit reversal on its own, for arm_cfft_f32(S, p, ifftFlag, 0) (arm_fft_stages_mve.h) */
++ARM_DSP_ATTRIBUTE void arm_bitreversal_32_mve(
++        uint32_t * pSrc,
++  const uint16_t   bitRevLen,
++  const uint16_t * pBitRevTab)
++{
++    arm_bitreversal_32_inpl_mve(pSrc, bitRevLen, pBitRevTab);
++}
++
+ 
+ #elif defined(ARM_MATH_NEON)
+ #include "CMSIS_NE10_types.h"
+diff --git a/Source/TransformFunctions/arm_rfft_fast_f32.c b/Source/TransformFunctions/arm_rfft_fast_f32.c
+index 7e6b029..dd86bda 100644
+--- a/Source/TransformFunctions/arm_rfft_fast_f32.c
++++ b/Source/TransformFunctions/arm_rfft_fast_f32.c
+@@ -32,7 +32,10 @@
+ #include "dsp/transform_functions.h"
+ 
+ #if defined(ARM_MATH_MVEF) && !defined(ARM_MATH_AUTOVECTORIZE)
+-static void stage_rfft_f32(
++#include "arm_fft_stages_mve.h"
++
++/* ArduPilot: not static, so that the FFT can run step by step (arm_fft_stages_mve.h) */
++void stage_rfft_f32(
+   const arm_rfft_fast_instance_f32 * S,
+   const float32_t * p,
+         float32_t * pOut)
