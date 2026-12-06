@@ -3,6 +3,9 @@
 This directory contains the pre-built CMSIS v5.6.0 (master branch) DSP libraries and headers for Arm Cortex chips taken from github.
 The CMSIS 5 repository is very large (400Mb) so we only copy the pieces that we need for building ArduPilot.
 
+The M3, M4 and M7 libraries are Arm's own GCC builds from the 5.6.0 tag (commit b5f0603d6a), unchanged: their sha256 equal the Git LFS ids at that tag.
+Arm ships no Cortex-M55 library, so `libarm_cortexM55lfdp_nomve_math.a` (scalar, `-mcpu=cortex-m55+nomve -mfloat-abi=hard`, for the STM32N6) is built from the same 5.6.0 sources with Arm's GCC project options by `Tools/scripts/build_cmsis_dsp_lib.py`, which fetches the tag and is reproducible for a given compiler (built with Arm GNU Toolchain 15.3.Rel2).
+
 The CMSIS 5 README follows.
 
 # CMSIS Version 5
