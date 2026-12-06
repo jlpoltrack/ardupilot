@@ -60,7 +60,7 @@ static const SysFileList sysfs_file_list[] = {
 #if !defined(HAL_BOOTLOADER_BUILD) && (defined(STM32F7) || defined(STM32H7))
     {"persistent.parm"},
 #endif
-#if AP_CRASHDUMP_FLASH_ENABLED
+#if AP_CRASHDUMP_FLASH_ENABLED || SYS_CRASHDUMP_NOR
     {"crash_dump.bin"},
 #endif
     {"storage.bin"},
@@ -348,6 +348,9 @@ int AP_Filesystem_Sys::stat(const char *pathname, struct stat *stbuf)
 #if AP_CRASHDUMP_FLASH_ENABLED
     } else if (strcmp(pathname_noslash, "crash_dump.bin") == 0) {
         stbuf->st_size = hal.util->last_crash_dump_size();
+#elif SYS_CRASHDUMP_NOR
+    } else if (strcmp(pathname_noslash, "crash_dump.bin") == 0) {
+        stbuf->st_size = crashdump_nor_dump_size();
 #endif
     } else {
         stbuf->st_size = 100000;
