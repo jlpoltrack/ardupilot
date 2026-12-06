@@ -32,8 +32,6 @@ define HAL_STORAGE_SIZE 32768
 define STORAGE_THD_WA_SIZE 2048
 
 # TODO(N6): not ported yet, see docs/stm32n6/README.md Phase 3
-# no Cortex-M55 CMSIS-DSP library
-define HAL_GYROFFT_ENABLED 0
 # CrashCatcher has ARMv7-M assembly only
 define AP_CRASHDUMP_ENABLED 0
 
