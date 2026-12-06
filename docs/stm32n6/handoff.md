@@ -1,6 +1,6 @@
 # STM32N6 port: handoff
 
-Start here when picking the port up on another machine or in a new session. State as of 2026-12-05, after Phase 4 job J6 (Phase 4 software done) and the gyro FFT on Helium (Phase 6).
+Start here when picking the port up on another machine or in a new session. State as of 2026-12-05, after Phase 4 job J6, the gyro FFT on Helium (Phase 6), and `@SYS/flash.bin`, I2C ES_8, MCU monitoring and crash dumps in the NOR.
 
 ## Read first
 
@@ -28,11 +28,11 @@ Start here when picking the port up on another machine or in a new session. Stat
 
 ## Build commands
 
-- App: `./waf configure --board Nucleo-N657X0-Q` then `./waf copter`. Text about 1.39 MB of the 2048 KB RAM image slot (owner: keep the 2 MB slot for now).
+- App: `./waf configure --board Nucleo-N657X0-Q` then `./waf copter`. Text about 1.45 MB (1446056 bytes on 2026-12-05) of the 2048 KB RAM image slot (owner: keep the 2 MB slot for now).
 - Bootloader: `Tools/scripts/build_bootloaders.py Nucleo-N657X0-Q` writes `Tools/bootloaders/Nucleo-N657X0-Q_bl.bin` (FSBL header included); it leaves `build/` configured as the bootloader.
 - ChibiOS demo: `modules/ChibiOS/demos/STM32/RT-STM32N657X0-NUCLEO144` (`make`; clean it after).
 - M55 CMSIS-DSP libraries (committed; rebuild only to change them): `Tools/scripts/build_cmsis_dsp_lib.py --workdir <scratch folder> cortexM55lfdp_nomve` fetches CMSIS_5 5.6.0 and writes `libraries/AP_GyroFFT/CMSIS_5/lib/libarm_cortexM55lfdp_nomve_math.a` (the scalar fallback); `cortexM55lfdp_mve` fetches CMSIS-DSP v1.18.0, applies `Tools/scripts/build_cmsis_dsp_lib_v1.18.0.patch` and writes `libraries/AP_GyroFFT/CMSIS-DSP` (Helium library and headers). Same compiler, same sha256.
-- QEMU checks (no board needed): `Tools/qemu_fft_m55` (`make BUILDDIR=<scratch> run`: gyro FFT numbers and per-step instruction counts); the ChibiOS demo `RT-ARMCM55-QEMU-AN547` (`make run`; `make MVE=yes` adds the MVE context-switch test, run line in its README).
+- QEMU checks (no board needed): `Tools/qemu_fft_m55` (`make BUILDDIR=<scratch> run`: gyro FFT numbers and per-step instruction counts); `Tools/qemu_crashcatcher_m55` (same run line: four faults through the production CrashCatcher handler, every register checked); the ChibiOS demo `RT-ARMCM55-QEMU-AN547` (`make run`; `make MVE=yes` adds the MVE context-switch test, run line in its README).
 - After a ChibiOS change outside `os/hal` (the kernel port, `os/common`): waf neither rebuilds `libch.a` nor relinks; run `./waf clean` or delete `build/<board>/modules/ChibiOS/libch.a`, `build/<board>/unpatched/arducopter` and `build/<board>/bin/arducopter` (found 2026-12-05).
 - Dev boot on hardware (no flash boot yet): `Tools/scripts/stm32n6_devboot_load.sh` (TCM split, AXISRAM3-7 power-up, load at 0x34200000, start).
 
@@ -60,14 +60,44 @@ Every result is from builds; nothing has run on a board yet (the Nucleo was not 
   - J6 review fixes (2026-12-05): the `AP_FlashStorage` last-block defect fixed (upstream candidate), 32 KB storage in four NOR blocks (owner), at most three storage re-inits per boot (boot.md, Parameter storage in the NOR).
 - Phase 6, gyro FFT without Helium done 2026-12-05 (builds only; README Phase 6): a scalar CMSIS-DSP library for `cortex-m55+nomve` built from CMSIS_5 5.6.0 (the release of the M4/M7 libraries) by `Tools/scripts/build_cmsis_dsp_lib.py`, linked by waf, FFT on in the Nucleo hwdef (copter text +25792).
 - Phase 6, gyro FFT on Helium done 2026-12-05 (builds and QEMU; README Phase 6): CMSIS-DSP v1.18.0 built for MVE with a small patch, only `AP_HAL_ChibiOS/DSP_Helium.cpp` compiled with MVE, `DSP.cpp`'s steps kept, `HAL_DSP_HELIUM` on by default (`define HAL_DSP_HELIUM 0` for the scalar fallback). On QEMU: equal to the scalar path within 2.2e-7 of full scale, a quarter of the H7's instructions per frame; MVE registers and VPR survive preemption and voluntary switches (core-m55.md). The N6 now has the H7 FFT limits. Found on the way and fixed: the ALT port started each new thread with VPR 0x55555555 (inside a VPT block), on the `+nomve` build too (ChibiOS `2555d6f2d`, core-m55.md). Board proof in hardware-checks.md (Phase 6).
-- **Next** (owner's order, 2026-12-05): (1) gyro FFT on the M55: Helium and scalar done, board proof in hardware-checks.md (Phase 6); (2) `@SYS/flash.bin` reading 0x08000000; (3) I2C ES_8 BERR; (4) MCU temperature/VREFINT; (5) Ethernet, if a use for it comes up; (6) Helium notch/LPF only if board measurements show the fast loop short of time; (7) USB high speed; (8) bootloader octal copy and self-update.
+- `@SYS/flash.bin`, I2C ES_8, MCU monitoring done 2026-12-05 (builds only; README Phase 5):
+  - `flash.bin` serves the RAM image at 0x34200000, the length of the linked image.
+  - I2Cv4 drops the spurious controller-mode BERR on N6 (ChibiOS `I2Cv4:` commit).
+  - MCU temperature comes from the DTS, VREF+ from VREFINT with the fuse calibration (peripherals.md).
+- Crash dumps done 2026-12-05 (builds and QEMU; README Phase 4, boot.md, core-m55.md):
+  - CrashCatcher captures ARMv8-M faults.
+  - The dump goes by polled XSPI to the top of the NOR (below, owner decisions).
+  - The ES_28 restore is now before every `NVIC_SystemReset()`.
+  - QEMU: four faults, all registers checked, pass.
+- Board proof for both items in hardware-checks.md.
+- **Next** (owner's order, 2026-12-05):
+  1. Gyro FFT on the M55: Helium and scalar done; board proof in hardware-checks.md (Phase 6).
+  2. `@SYS/flash.bin`: done.
+  3. I2C ES_8 BERR: done.
+  4. MCU temperature/VREFINT: done.
+  5. Crash dumps (CrashCatcher on ARMv8-M, dump in the NOR): done; the owner to confirm the region size and the erase strategy.
+  6. Ethernet, if a use for it comes up.
+  7. Helium notch/LPF, only if board measurements show the fast loop short of time.
+  8. USB high speed.
+  9. Bootloader octal copy and self-update.
 - The branch builds SITL again (J6 fixed a `-Wundef` break from J2/J3 in `WSPIDevice.h`).
 
 ## Owner decisions in force
 
 - Never burn the HSLV_VDDIO3 OTP fuse: XSPI2 runs 1-line SDR at 50 MHz (IC3 = PLL1/24). Never run ST's example projects unmodified: they burn it unless built with `NO_OTP_FUSE`.
 - Never leave the flash in octal mode and never write CR2 DEFSOPI/DEFDOPI or the WPSEL/T-B OTP bits (flash RESET# seems to reach only TP7).
-- NOR layout: FSBL1 0x000000 (image with header, <= 256 KB); FSBL2 reserved 0x040000 (don't rely on it, ES_13/14); app slot 0x100000-0x2FFFFF (2 MB); storage 4 x 64 KB at 0x300000-0x33FFFF (two sectors of two blocks); the rest free (logs later).
+- NOR layout:
+  - FSBL1 at 0x000000 (image with header, at most 256 KB).
+  - FSBL2 reserved at 0x040000 (don't rely on it, ES_13/14).
+  - App slot 0x100000-0x2FFFFF (2 MB).
+  - Storage: 4 x 64 KB at 0x300000-0x33FFFF (two sectors of two blocks).
+  - Crash dump at the end of the NOR: the last whole 64 KB blocks below 0x4000000, sized to the dump and block-aligned (owner's choice, 2026-12-05). This keeps the free space after storage contiguous for logs, and the dump sits at a fixed address that is easy to find.
+  - The rest, 0x340000-0x3DCFFFF, is free (logs later).
+- Crash dump region details (boot.md, Crash dumps in the NOR):
+  - It is now 35 blocks, 0x3DD0000-0x3FFFFFF, for 2.2 MB of RAM regions; 34 would leave 9 KB.
+  - Erase strategy: erase ahead while disarmed; keep a dump for one boot, then erase it.
+  - Nothing special applies to the top blocks while BP, TB and WPSEL stay at their defaults.
+  - **For the owner to confirm: the exact size and the erase strategy.**
 - Parameter storage 32 KB (`HAL_STORAGE_SIZE 32768`, `HAL_EXTFLASH_STORAGE_SECTOR_BLOCKS 2`), accepting AP_Param's backup copy and so twice the parameter writes (2026-12-05).
 - Parameters live in the NOR permanently; the carrier board has no FRAM (2026-12-05).
 - First bootloader install with STM32CubeProgrammer and the external loader; updates afterwards over USB with `uploader.py`.
@@ -101,7 +131,7 @@ New `StorageBackend::ExtFlash` in `libraries/AP_HAL_ChibiOS/Storage.{h,cpp}`: `A
 
 ## Later
 
-Ethernet (LAN8742A on RMII; N6 MAC is a newer version of the H7's, a bus master needing RIF setup), USB high speed, Phase 6 Helium notch/LPF if the board shows the need (the gyro FFT is on Helium), octal copy in the bootloader and bootloader self-update (optional), the remaining `TODO(N6)` items (MCU temperature/VREFINT, I2C ES_8 BERR, ITCM hot-code measurement, `@SYS/flash.bin` reading 0x08000000). Upstream candidates once proven on a board: the FDCAN3 handler mapping fix (`6785198d90`), the DMA3 bugs (forum report), the ALT port VPR fix (ChibiOS `2555d6f2d`; check upstream ChibiOS trunk first). Upstream now, no board needed: the `AP_FlashStorage` last-block fix (fixed in the fork; a record for a last block reaching past the end of storage wiped storage at init; exposed upstream on G4/L4 AP_Periph boards with 800 or 2000 bytes of flash storage, not on the H7 internal-flash boards, whose layouts never reach the end; boot.md, J6), and the `HAL_USE_XSPI` default for non-ChibiOS builds.
+Ethernet (LAN8742A on RMII; N6 MAC is a newer version of the H7's, a bus master needing RIF setup), USB high speed, Phase 6 Helium notch/LPF if the board shows the need (the gyro FFT is on Helium), octal copy in the bootloader and bootloader self-update (optional), the remaining `TODO(N6)` items (ITCM hot-code measurement). Upstream candidates once proven on a board: the FDCAN3 handler mapping fix (`6785198d90`), the DMA3 bugs (forum report), the ALT port VPR fix (ChibiOS `2555d6f2d`; check upstream ChibiOS trunk first). Upstream now, no board needed: the `AP_FlashStorage` last-block fix (fixed in the fork; a record for a last block reaching past the end of storage wiped storage at init; exposed upstream on G4/L4 AP_Periph boards with 800 or 2000 bytes of flash storage, not on the H7 internal-flash boards, whose layouts never reach the end; boot.md, J6), and the `HAL_USE_XSPI` default for non-ChibiOS builds.
 
 ## Working conventions
 

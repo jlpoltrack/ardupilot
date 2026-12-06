@@ -59,11 +59,30 @@ FPDSCR resets to 0x00040000 (LTPSIZE = 4, no tail predication; PM 6.12.2, 6.12.6
 
 ## Flags and toolchain
 
-- Hard-coded today: ARMv7-M `port.mk` (`HC/chibios_board.mk:116`), `-mfpu=fpv4-sp-d16` default (`HC/chibios_common.mk:32-34`), CrashCatcher ARMv7-M asm, DSP libs for M4/M7 (scalar and Helium M55 libraries added 2026-12-05, README Phase 6), `ARM_MATH_CM4/CM7` only (`chibios_hwdef.py:1313-1319`).
+- Hard-coded today: ARMv7-M `port.mk` (`HC/chibios_board.mk:116`), `-mfpu=fpv4-sp-d16` default (`HC/chibios_common.mk:32-34`), DSP libs for M4/M7 (scalar and Helium M55 libraries added 2026-12-05, README Phase 6), `ARM_MATH_CM4/CM7` only (`chibios_hwdef.py:1313-1319`).
 - Needed: `-mcpu=cortex-m55 -mfloat-abi=hard` (no `-mfpu`), `HAL_HAVE_HARDWARE_DOUBLE`. The build stays `+nomve`; only `AP_HAL_ChibiOS/DSP_Helium.cpp` gets MVE (README Phase 6).
 - Both compilers work (checked 2026-12-04): local GCC 15.3.1 and ArduPilot's pinned GCC 10.2.1 (10-2020-q4-major, `install-prereqs-mac.sh`) accept `-mcpu=cortex-m55+nomve -mfloat-abi=hard`, both use multilib `thumb/v8-m.main+dp/hard` (generic v8-M), and the GCC 10 build of the QEMU kernel test passes.
 - Size, ArduCopter, GCC 15.3 vs 10.2: CubeOrange flash 1636708 vs 1652544 B (-15836, -0.96%), MatekF405 858764 vs 866948 B (-8184, -0.94%); RAM within 24 B. GCC 15 adds 6 `-Woverloaded-virtual` warnings (`AP_HAL/RCOutput.h:183`) and 2 linker warnings (libm `.note.GNU-stack`, RWX LOAD segment); GCC 10 gives none.
-- Fault/crash glue: `system.cpp:99-301` should compile against ALT's `port_extctx` (unverified); `USB_Debug.cpp:909-961` and CrashCatcher will not; disable at first.
+- Fault/crash glue: `system.cpp:99-301` should compile against ALT's `port_extctx` (unverified); `USB_Debug.cpp:909-961` will not (USB debug stays off on N6). CrashCatcher is ported ([below](#crashcatcher-on-armv8-m)).
+
+## CrashCatcher on ARMv8-M
+
+Done 2026-12-05 (builds and QEMU). The dump goes to the NOR (boot.md, Crash dumps in the NOR). Basis: PM0273 (Cortex-M55 programming manual): EXC_RETURN in Table 29, the stack frames in Figures 17 and 18.
+
+- One source for both architectures: `hwdef/common/CrashCatcher_armv7m_asm.S` and `CrashCatcher.cpp` take an ARMv8-M branch on `__ARM_ARCH_8M_MAIN__` or `__ARM_ARCH_8_1M_MAIN__` (`CRASH_CATCHER_ARMV8M`). Every addition sits under that condition, so the H7 code is unchanged (H7 builds compared by symbols).
+- Stack limits:
+  - crt0 sets MSPLIM to the main stack's base. The handler reads MSPLIM and clears it before moving SP to `g_crashCatcherStack`, which lies outside the main stack and would otherwise raise STKOF.
+  - The handler saves MSPLIM and PSPLIM and restores MSPLIM on its way out, in case CrashCatcher returns (breakpoints).
+- EXC_RETURN:
+  - S (bit 6): the app runs Secure only; a Non-secure stack is not handled.
+  - DCRS (bit 5) = 0: the frame carries the integrity signature, a reserved word and R4-R11 (10 words) below the state context. R4-R11 are then taken from the frame, not from the live registers.
+  - FType (bit 4) = 0: extended frame. Its word after FPSCR holds VPR, the "reserved" word on ARMv7-M.
+  - With FPCCR.TS = 1 on the Secure stack, S16-S31 follow (16 more words). They are taken from there, and the frame size counts them.
+- FP and MVE:
+  - ArduPilot's N6 build switches FP context lazily (`PORT_USE_FPU_FAST_SWITCHING=1`), so threads that have used FP fault with an extended frame (EXC_RETURN 0xFFFFFFED). VPR is then read from the frame and flagged valid.
+  - With no active FP context (CONTROL.FPCA = 0, basic frame), the handler's first FP instruction opens a new one. FPSCR then reads FPDSCR and VPR reads 0, so VPR is flagged not valid. The old values are lost; the architecture keeps no copy.
+- Extra dump content: `g_crashCatcherArmv8m` holds EXC_RETURN, MSPLIM, PSPLIM, CONTROL, VPR and flags. It is dumped as a memory region along with SFSR/SFAR (0xE000EDE4) and FPCCR/FPCAR (0xE000EF34). CrashDebug's ARMv7-M format is otherwise unchanged, so the tools still read R0-R15, xPSR and S0-S31.
+- Test: `Tools/qemu_crashcatcher_m55` runs four faults on QEMU and checks every register; all pass.
 
 ## Ranked changes
 
@@ -71,9 +90,9 @@ FPDSCR resets to 0x00040000 (LTPSIZE = 4, no tail predication; PM 6.12.2, 6.12.6
 2. Port selection in `chibios_board.mk` (ALT backported and QEMU-tested; follow-ups above).
 3. Caches for model 55 (low effort, high impact if missed). FPSCR/FPDSCR fix done; the N6 makefile must set `CRT0_FPDSCR_INIT`.
 4. PMSAv8 helper and MPU users (medium).
-5. Fault and crash glue (medium; disable first).
+5. Fault and crash glue (medium; CrashCatcher done 2026-12-05).
 6. Linker generation for no internal flash, crt0 names, stack alignment (medium).
-7. Build flags, DSP lib, CrashCatcher names (low).
+7. Build flags, DSP lib (low).
 8. Watchdog and reset reason, DFU entry (low-medium).
 9. MVE (low-medium); the pinned GCC 10 already handles M55. Gyro FFT on Helium done (README Phase 6); filters only if the board needs them.
 10. D-cache policy in debug builds (low).

@@ -51,7 +51,7 @@ Hooks the copter build for `Nucleo-N657X0-Q` uses. Everything is keyed on the MC
 - `H/common/`: `mcuconf.h` includes `stm32n6_mcuconf.h`; `board.c` sets up ports N-Q and enables GPIO clocks on AHB4; `watchdog.c` reads the reset cause from `RCC->RSR`; `stm32_util.c/.h` count N6 as a GPIOv2 family.
 - Libraries: `GPIO.cpp/.h` and `UARTDriver.cpp` count N6 in the GPIOv2 and USARTv3 family lists (pin mode save and restore, inversion and swap options).
 - ChibiOS: `STM32_SYS_CK` and `STM32_CORE_CK` in the N6 `hal_lld.h` (both the CPU clock); `SystemCoreClock` as initialized data, for `sysperf.c`.
-- Switched off in the board hwdef: crash dump (`AP_CRASHDUMP_ENABLED 0`; CrashCatcher's assembly is ARMv7-M, and the generator would turn the flash backend on by default from `FLASH_SIZE_KB` 2048). The gyro FFT was off too until Phase 6.
+- Crash dump was switched off in the board hwdef until 2026-12-05 (CrashCatcher's assembly was ARMv7-M); now it goes to the NOR ([below](#phase-4-status-crash-dumps-flashbin-i2c-es_8-mcu-monitoring-2026-12-05)). The gyro FFT was off too until Phase 6.
 - Gyro FFT (Phase 6, 2026-12-05, builds only; README Phase 6):
   - `libraries/AP_GyroFFT/CMSIS_5/lib/libarm_cortexM55lfdp_nomve_math.a`: CMSIS_5 5.6.0 DSP sources (the release of the existing headers and of Arm's M4/M7 libraries) built for `-mcpu=cortex-m55+nomve -mfloat-abi=hard` by `Tools/scripts/build_cmsis_dsp_lib.py` (fetches the pinned tag, Arm's GCC project options, reproducible; rerun it with `--workdir <scratch folder> cortexM55lfdp_nomve` after changing a flag). The CMSIS_5 README records where each library comes from.
   - waf `chibios.py`: `DSP_LIBS['cortex-m55']` copies it to `libDSP.a`, as for M4/M7; with `DSP_HELIUM` the Helium library instead (below).
@@ -73,7 +73,7 @@ Hooks the copter build for `Nucleo-N657X0-Q` uses. Everything is keyed on the MC
   - `board.c`: `stm32n6_rng_init()` in `__late_init` (RNG clock, configuration C under CONDRST, HTCR; AN4230's N6 values not used, peripherals.md RNG); other MCUs keep the H7 path. `chibios_hwdef.py`: `HAL_USE_HW_RNG TRUE` for `STM32N6` as for `STM32H7` (the `:1109` hook).
   - `AnalogIn.cpp`: N6 branch for CFGR1 (`ADC_CFGR1_CONT_ENABLED | ADC_CFGR1_RES_12BITS`), and the H7 channel loop (PCSEL, SMPR, SQR) with sample time 1499.5. `stm32n6_mcuconf.h`: ADC kernel clock, ADC1 on when hwdef.h defines `HAL_ANALOG_PINS`, else `HAL_USE_ADC FALSE`. The generator's ADC1 pin parsing needed no change (`ADC1_map` already in `STM32N657xx.py`).
   - `Tools/AP_Bootloader/board_types.txt`: `AP_HW_NUCLEO_N657X0Q 1178`, used by the Nucleo hwdef.
-  - Not done: `HAL_WITH_MCU_MONITORING` (MCU temperature and VREFINT, H7 ADC3 only).
+  - `HAL_WITH_MCU_MONITORING` (MCU temperature and VREFINT): done 2026-12-05 ([below](#phase-4-status-crash-dumps-flashbin-i2c-es_8-mcu-monitoring-2026-12-05)).
 - USB and FDCAN (2026-12-05, details in peripherals.md):
   - `chibios_hwdef.py`: new hwdef keyword `USB_OTG1 1` (`setup_usb_otg1_without_pins()`, called in `run()` before the mass-storage setup). The N6 OTG1 pins are the PHY's own, not GPIOs, so there are no `OTG1_DM/DP` pin lines; the keyword adds an empty `OTG1` entry to `bytype`, which is all the USB code reads (`'OTG1' in self.bytype` for the `STM32_USB_USE_OTG1`/`HAL_USE_USB` defines and mass storage, `have_type_prefix('OTG')` for the USB IDs, `SERIAL_ORDER OTG1` for SDU1). Only an MCU file with `USB_OTG1_DEDICATED_PINS` accepts it. USB mass storage stays off (F4/F7/H7 only).
   - `chibios_hwdef.py` FDCAN hooks (`:785`, `:819`): N6 takes the `FDCAN` base prefix and the H7 default `HAL_CANFD_SUPPORTED 4`.
@@ -81,7 +81,7 @@ Hooks the copter build for `Nucleo-N657X0-Q` uses. Everything is keyed on the MC
   - `CANFDIface.cpp`, `CANIface.h`, `CanIface.cpp`: `STM32N6XX` in the FDCAN/bxCAN selection, `STM32N6` with H7 for message RAM and RXESC, an N6 RCC branch, `MESSAGE_RAM_END_ADDR` relative to `SRAMCAN_BASE`, `FDCAN_ILS_BOE` from the N6 name `FDCAN_ILS_BOL`.
   - `stm32n6_mcuconf.h`: IC19 and FDCANSEL, USB section (OTG1 from hwdef.h).
 - SDMMC (2026-12-05, details in peripherals.md, SDMMC):
-  - `chibios_hwdef.py`: the DMA peripheral list leaves SDMMC out for `STM32N6` as for `STM32H7` (internal IDMA; the `:960-963` hook, now near `:2922`). `HAL_USE_SDC`, `STM32_SDC_USE_SDMMC2`, `HAL_USE_FATFS` and `USE_FATFS=yes` come from the generic SDMMC/SDMMC2 path, unchanged. Left as they are: `supported_sdc` for crash dump on SD (H7, F7, L4; N6 has no crash dump, CrashCatcher is ARMv7-M) and the USB mass storage `supported_mcu` list (F4, F7, H7).
+  - `chibios_hwdef.py`: the DMA peripheral list leaves SDMMC out for `STM32N6` as for `STM32H7` (internal IDMA; the `:960-963` hook, now near `:2922`). `HAL_USE_SDC`, `STM32_SDC_USE_SDMMC2`, `HAL_USE_FATFS` and `USE_FATFS=yes` come from the generic SDMMC/SDMMC2 path, unchanged. Left as they are: `supported_sdc` for crash dump on SD (H7, F7, L4; N6 dumps to the NOR instead) and the USB mass storage `supported_mcu` list (F4, F7, H7).
   - `sdcard.cpp`: N6 takes the H7 branch (AXI SRAM bounce buffer, `AP_FATFS_MAX_IO_SIZE` then `MIN`). `malloc.c`: `malloc_axi_sram` uses flag 4 on N6; `mem_is_dma_safe` on N6 accepts filesystem buffers only in flag-4 regions with 32-byte aligned address and size (other N6 DMA unchanged). `Util.cpp`: `MEM_FILESYSTEM` from AXI SRAM on N6. `bouncebuffer.c` already had N6 in its H7 cache paths. `CrashDump_SD.cpp` needs nothing: it builds only with `AP_CRASHDUMP_FATFS_ENABLED`, off on N6.
   - `stm32n6_mcuconf.h`: `STM32_IRQ_SDMMC1/2_PRIORITY` (needed by every N6 build: the platform's ISR file includes the SDMMC handlers), SDC timeouts and options as H7, `STM32_SDC_MAX_CLOCK` 50 MHz.
   - Board hwdef: SDMMC2 pins plus `FATFS_HAL_DEVICE SDCD2` and `HAL_OS_FATFS_IO 1`, as H7 SDMMC2 boards.
@@ -139,6 +139,39 @@ Builds only; design, choices, size limit and endurance in boot.md (Parameter sto
 - `AP_HAL_ChibiOS/Storage.{h,cpp}` (review fixes): the sector check counts the reserve once (it is the space for the rewrite); at most three re-inits per boot after write failures, then writes stop with a console line and an internal error (`flow_of_control`). Both under `HAL_WITH_EXTFLASH_STORAGE`, below the last `WITH_SEMAPHORE`.
 - `AP_HAL/AP_HAL_Boards.h`: `HAL_USE_XSPI` defaults to 0. `WSPIDevice.h` tests it since J2/J3, and `-Wundef` broke every SITL build on the branch.
 - Nucleo `hwdef.dat`: `HAL_USE_EMPTY_STORAGE` gone; `HAL_WITH_EXTFLASH_STORAGE 1`, `HAL_EXTFLASH_STORAGE_OFFSET 0x300000`, `HAL_STORAGE_SIZE 16384`, `STORAGE_THD_WA_SIZE 2048`; after the review 32768 with `HAL_EXTFLASH_STORAGE_SECTOR_BLOCKS 2` (owner, 2026-12-05). `HAL_NO_FLASH_SUPPORT` (MCU file) and `AP_BOOTLOADER_FLASHING_ENABLED 0` stay.
+
+### Phase 4 status: crash dumps, flash.bin, I2C ES_8, MCU monitoring (2026-12-05)
+
+Builds and QEMU only. Design in boot.md (Crash dumps in the NOR), core-m55.md (CrashCatcher on ARMv8-M) and peripherals.md (I2C, MCU temperature and VREFINT). Other boards: generator output identical for 29 boards and 12 bootloaders apart from the Nucleo. Built with `--consistent-builds`:
+- The CubeOrange and MatekH743 bootloaders are byte-identical.
+- CubeOrange, CubeOrangePlus and MatekH743 copter keep every symbol's name, type, size and address, and text, data and bss.
+- In those three apps one byte differs: the `__LINE__` that `CrashCatcher_DumpStart` passes to `save_fault_watchdog()` (120 becomes 133), because the NOR hooks add lines above it in `CrashDump.cpp`.
+
+Nucleo copter: text 1446056 (+4080), data 2128, no new warnings.
+
+- `@SYS/flash.bin` (`AP_Filesystem_Sys.cpp`): on N6 it serves the running RAM image, `__firmware_crc_start__` (0x34200000) to `__firmware_crc_end__` (`common_n657_ram.ld`), which are the bytes of the app `.bin`. Other MCUs keep 0x08000000 and `HAL_PROGRAM_SIZE_LIMIT_KB`.
+- I2C ES_8: ChibiOS I2Cv4 `STM32_I2C_HAS_SPURIOUS_BERR`, TRUE in the N6 registry. No ArduPilot change.
+- MCU monitoring:
+  - `STM32N657xx.py` sets `HAL_WITH_MCU_MONITORING 1`.
+  - The generator appends VREFINT (ADC1 channel 17, pin 254) on N6 instead of H7's ADC3 pair.
+  - `AnalogIn.h` gives `HAL_MCU_MONITOR_ADC3`, so ADC3 stays H7-only.
+  - `AnalogIn.cpp` has the N6 VREFINT_CAL fuse reload, the DTS and the 1.8 V formula under `STM32N6`; the H7 path is unchanged apart from the ADC index named `MCU_MONITOR_ADC_INDEX` (2).
+- CrashCatcher: `CrashCatcher.h`, `CrashCatcher.cpp` and `hwdef/common/CrashCatcher_armv7m_asm.S` gain an ARMv8-M branch (core-m55.md). Every addition is under `CRASH_CATCHER_ARMV8M`.
+- NOR backend:
+  - `CrashDump_nor.cpp` is new. `CrashDump.{h,cpp}` get `AP_CRASHDUMP_NOR_ENABLED` branches (default 0), and the NOR backend excludes the SD and flash backends.
+  - `Storage.cpp` attaches the NOR and runs the upkeep when no line is dirty.
+  - `Util.cpp`: `last_crash_dump_size` comes from the NOR.
+  - `AP_Filesystem_Sys.{h,cpp}` stream `crash_dump.bin` (`SYS_CRASHDUMP_NOR`).
+- Polled XSPI for the fault handler:
+  - ChibiOS `XSPIv1` gets `wspi_lld_polled_exchange` (no interrupts or OS calls, bounded loops, aborts a busy transfer, restores the idle CR).
+  - `WSPIDevice::transfer_polled` (under `HAL_USE_XSPI`).
+  - `AP_FlashIface_MX25UM::fault_program`: page program without the bus lock or sleeping. `wait_ready` counts status reads. Shared program body in `program_unlocked`.
+- Generator: with `AP_CRASHDUMP_NOR_ENABLED` in the hwdef (app builds, not AP_Periph or the bootloader), `AP_CRASHDUMP_ENABLED` also counts the NOR backend, and waf gets `ENABLE_CRASHDUMP_NOR`. Without it the output is unchanged. waf `chibios.py`: `ENABLE_CRASHDUMP` includes `ENABLE_CRASHDUMP_NOR`, so the handler's assembly is built.
+- Nucleo `hwdef.dat`:
+  - `AP_CRASHDUMP_ENABLED 0` is gone.
+  - It now has `AP_CRASHDUMP_FLASH_ENABLED 0`, `AP_CRASHDUMP_NOR_ENABLED 1`, `HAL_CRASHDUMP_NOR_OFFSET 0x3DD0000` and `HAL_CRASHDUMP_NOR_SIZE 0x230000`.
+- ES_28: `stm32_before_software_reset()` is called before `NVIC_SystemReset()` in `CrashDump.cpp`, `USB_Debug.cpp` (three places), and the bootloader's `can.cpp` and `network.cpp`. It is an empty macro on other MCUs.
+- QEMU test: `Tools/qemu_crashcatcher_m55` (README there).
 
 ## How H7 external-flash boards work
 

@@ -39,7 +39,7 @@ SPI and I2C (2026-12-05, peripherals.md "SPI and I2C"):
 - [ ] An SPI error or timeout recovers: the next transfer works after the v2 abort path (pull MISO, or stall with a debugger).
 - [ ] I2C1 after the bridge change (SB2/SB4 on, SB3/SB5 off): the BMP280 breakout at 0x76 is found at boot and reads with DMA (GPDMA1 ch 3) and D-cache on.
 - [ ] SCL on a scope at 100 and 400 kHz with TIMINGR 0xF0421115 and 0x7032060B: frequency (expected 91-98 kHz and 320-394 kHz depending on rise time), tLOW/tHIGH at least 4.7/4.0 µs and 1.3/0.6 µs, data hold and setup.
-- [ ] ES0620 I2C ES_8: count spurious BERR in controller mode (`I2C_BUS_ERROR` failures, retries) over a long run.
+- [ ] ES0620 I2C ES_8: fixed in I2Cv4 (peripherals.md); board check under "`@SYS/flash.bin`, I2C ES_8, MCU monitoring" below.
 - [ ] Secure CPU and secure DMA reach SPI5 and I2C1 with RIFSC at reset (no silent drop).
 
 ## Phase 3 onwards
@@ -119,6 +119,31 @@ Design in boot.md (Parameter storage in the NOR). Start with the app booting fro
 - [ ] Re-init limit: with a debugger, make `_extflash_program` fail (e.g. break and force its return false) while disarmed: the console shows `Storage: failed at ... - re-init 1` at most three times, 5 s apart, then `Storage: NOR writes keep failing, writes stopped`, an internal error (flow_of_control) in the GCS, storage unhealthy; no further erases.
 - [ ] Storage thread stack: `@SYS/threads.txt` (MAVFtp) after the switch test shows the storage thread's free stack (2048 bytes given, about 1.2 KB expected at the deepest path).
 - [ ] Power loss while writing: cut power while parameters are being written in a loop; after the restart the values load (a half-programmed record is refused, logged as `Storage: failed at ... re-init`, and storage is rewritten while disarmed). Do not cut power during that rewrite: a power loss between its erase and its end loses all parameters (boot.md).
+
+## Phase 4 (crash dumps in the NOR)
+
+Design in boot.md (Crash dumps in the NOR), capture in core-m55.md (CrashCatcher on ARMv8-M). Start with the app booting from the NOR. Force a fault with a debugger (set the PC of a thread to an address in the 0xF0000000 range, or write a `udf` into a function that runs on demand), or with a test build that dereferences a bad pointer on a parameter change.
+
+- [ ] Region ready: on a board whose region at 0x3DD0000 holds old data, the first disarmed boot erases it (35 blocks, about 8 s typical). A CubeProgrammer read of 0x3DD0000-0x3FFFFFF afterwards is all 0xFF. Parameter writes during the erase still complete (they wait in the same thread).
+- [ ] Dump after a fault: about 2 s after the fault the watchdog (or the reset in `CrashDump.cpp`) restarts the board. The next boot lists `@SYS/crash_dump.bin` (MAVFTP) with a size of about 2.2 MB.
+  - The file starts with the CrashCatcher signature `63 43` ("cC").
+  - With a microSD, `APM/crash_dump.bin` appears and the GCS shows "Saved crash_dump.bin".
+  - CrashDebug (`arm-none-eabi-gdb` with `CrashDebug --elf arducopter --dump crash_dump.bin`) shows the faulting PC, LR and stack of the forced fault.
+  - `g_crashCatcherArmv8m` reads EXC_RETURN 0xFFFFFFED (FP used) or 0xFFFFFFFD, and MSPLIM and PSPLIM are plausible.
+- [ ] Kept for one boot: on the boot after the dump, the word at 0x3DD0010 changes from 0xFFFFFFFF to `53 45 45 4E` ("SEEN"). On the boot after that, the region is erased again and the file is gone.
+- [ ] ECC: after a dump, CR2 0x800 (ECC status) shows no double-programmed chunk (bit 6) when the dump is read back.
+- [ ] Fault timing: time from fault to reset (scope on a GPIO toggled in `crashdump_nor_start`, or the console). Expected about 1.7 s typical (8670 page programs plus the transfer). The watchdog must not fire before the header is written; with `BRD_OPTIONS` watchdog on, check both.
+- [ ] Fault during NOR activity: force a fault while parameters are being written (loop on a parameter set). The dump is still complete, and the storage loads at the next boot (a cut record is refused and rewritten).
+- [ ] Armed boot: arm right after boot (before the region check ends, about 1.2 s), force a fault: no dump is written (the region was not confirmed erased), and the board resets normally.
+- [ ] ES_28 on the crash reset: after the dump, the ROM boots again (no hang at reset with USB connected).
+
+## `@SYS/flash.bin`, I2C ES_8, MCU monitoring
+
+- [ ] `@SYS/flash.bin` over MAVFTP: the size equals the app `.bin` from the build (`build/Nucleo-N657X0-Q/bin/arducopter.bin`), and the bytes are identical (`cmp`). It reads the running image at 0x34200000.
+- [ ] I2C bus-error recovery (ES_8): run the BMP280 on I2C1 for an hour. `I2C_BUS_ERROR` failures and retries stay at zero; before the fix, spurious BERRs would have shown as retries. With a debugger, a breakpoint on the BERR clear in the I2Cv4 interrupt shows whether spurious BERRs occur at all; transfers in progress complete normally.
+- [ ] MCU temperature: `MCU.MTemp` in the log (and the `MCU_STATUS` MAVLink message) reads room temperature plus a few degrees at idle (25-45 °C on the bench), and rises with load or a warm air blower. Compare against a thermocouple on the package.
+- [ ] VREFINT: `MCU.MVolt` (and `MVmin`/`MVmax`) reads 1.80 V ± 3 % on the Nucleo (VREF+ is VDDA1V8). Log the fuse value: `n6_vrefint_cal` (debugger) should lie in 1640-2000, near 1820; if it fell back to 1820, the fuse read failed (check BSEC SRLOCK and OTPSR).
+- [ ] DTS registers: `DTS_Sensor0->TSSDIFDONER` SMPL_DONE set and `TSSDIFDATAR` changing between reads, with TYPE and FAULT clear.
 
 ## Phase 3 memory (TCM, caches, MPU)
 
