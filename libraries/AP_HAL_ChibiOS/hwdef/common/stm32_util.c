@@ -636,8 +636,34 @@ void stm32_disable_cm4_core() {
 #endif // DUAL_CORE
 
 #if defined(STM32N6)
-// ES0620 ES_28: the boot ROM can fail after a software reset unless these selections are at reset (0).
-// Only differing fields are written; their reset sources (HCLK, PCLK, HSI, HSE/2) run (ES_29)
+// ES0620 ES_28 wants RTCSEL at its reset value 0x2 (LSI, RM0486 14.10.56) with LSI running.
+// RTCSEL is write-protected by DBP; RTCEN goes off before a switch (RM0486 14.6.3, case A)
+static void stm32n6_restore_rtcsel(void)
+{
+    // LSI is off after reset (RM0486 14.10.1), ready within 180 us (DS14791 Table 58); no timer here
+    if ((RCC->SR & RCC_SR_LSIRDY) == 0U) {
+        RCC->CSR = RCC_CSR_LSIONS;
+        for (uint32_t i = 0; i < 1000000U && (RCC->SR & RCC_SR_LSIRDY) == 0U; i++) {
+        }
+    }
+    if ((RCC->CCIPR7 & RCC_CCIPR7_RTCSEL_Msk) == RCC_CCIPR7_RTCSEL_1) {
+        return;
+    }
+    // PWR is clocked from hal_lld_pwr_init, which has not run in the bootloader's __early_init
+    RCC->AHB4ENSR = RCC_AHB4ENSR_PWRENS;
+    (void)RCC->AHB4ENR;
+    const uint32_t dbp = PWR->DBPCR & PWR_DBPCR_DBP;
+    PWR->DBPCR = PWR_DBPCR_DBP;
+    (void)PWR->DBPCR;
+    RCC->APB4ENCR1 = RCC_APB4ENCR1_RTCENC;
+    RCC->CCIPR7 = (RCC->CCIPR7 & ~RCC_CCIPR7_RTCSEL_Msk) | RCC_CCIPR7_RTCSEL_1;
+    (void)RCC->CCIPR7;
+    PWR->DBPCR = dbp;
+    (void)PWR->DBPCR;
+}
+
+// ES0620 ES_28: the boot ROM can fail after a software reset unless these selections are at reset (0,
+// RTCSEL above). Only differing fields are written; their reset sources (HCLK, PCLK, HSI, HSE/2) run (ES_29)
 void stm32n6_restore_clock_muxes(void)
 {
     const struct {
@@ -645,7 +671,7 @@ void stm32n6_restore_clock_muxes(void)
         uint32_t mask;
     } es28[] = {
         { &RCC->CCIPR6, RCC_CCIPR6_XSPI1SEL_Msk | RCC_CCIPR6_OTGPHY1CKREFSEL_Msk },
-        { &RCC->CCIPR7, RCC_CCIPR7_PERSEL_Msk | RCC_CCIPR7_RTCSEL_Msk },
+        { &RCC->CCIPR7, RCC_CCIPR7_PERSEL_Msk },
         { &RCC->CCIPR8, RCC_CCIPR8_SDMMC1SEL_Msk | RCC_CCIPR8_SDMMC2SEL_Msk },
         { &RCC->CCIPR13, RCC_CCIPR13_USART1SEL_Msk | RCC_CCIPR13_USART2SEL_Msk |
                          RCC_CCIPR13_UART4SEL_Msk | RCC_CCIPR13_UART5SEL_Msk },
@@ -656,5 +682,6 @@ void stm32n6_restore_clock_muxes(void)
             (void)*es28[i].reg;
         }
     }
+    stm32n6_restore_rtcsel();
 }
 #endif // STM32N6
