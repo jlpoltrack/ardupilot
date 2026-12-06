@@ -20,7 +20,7 @@ Model on `STM32H730xx.py` (external-flash-only). Holds: `build` (STARTUP_MK, PLA
 
 ## `Tools/ardupilotwaf/`
 
-- `chibios.py:604-625` globs `hwdef/common/CrashCatcher_armv7m_asm.S`; `:904-912` DSP libs M4/M7 only (cortex-m55 added in Phase 6); `:829` USB debug H7 only; `:189-480` external-flash image split and signing (reusable).
+- `chibios.py:604-625` globs `hwdef/common/CrashCatcher_armv7m_asm.S`; `:904-912` DSP libs M4/M7 only (cortex-m55 scalar and Helium added in Phase 6); `:829` USB debug H7 only; `:189-480` external-flash image split and signing (reusable).
 - `boards.py:1252-1330`: flags come from the hwdef; boards need no registration.
 
 ## `H/common/`
@@ -54,9 +54,14 @@ Hooks the copter build for `Nucleo-N657X0-Q` uses. Everything is keyed on the MC
 - Switched off in the board hwdef: crash dump (`AP_CRASHDUMP_ENABLED 0`; CrashCatcher's assembly is ARMv7-M, and the generator would turn the flash backend on by default from `FLASH_SIZE_KB` 2048). The gyro FFT was off too until Phase 6.
 - Gyro FFT (Phase 6, 2026-12-05, builds only; README Phase 6):
   - `libraries/AP_GyroFFT/CMSIS_5/lib/libarm_cortexM55lfdp_nomve_math.a`: CMSIS_5 5.6.0 DSP sources (the release of the existing headers and of Arm's M4/M7 libraries) built for `-mcpu=cortex-m55+nomve -mfloat-abi=hard` by `Tools/scripts/build_cmsis_dsp_lib.py` (fetches the pinned tag, Arm's GCC project options, reproducible; rerun it with `--workdir <scratch folder> cortexM55lfdp_nomve` after changing a flag). The CMSIS_5 README records where each library comes from.
-  - waf `chibios.py`: `DSP_LIBS['cortex-m55']` copies it to `libDSP.a`, as for M4/M7. Keyed on `CORTEX` only: a Helium library would need the key to look at the CPU flags too.
+  - waf `chibios.py`: `DSP_LIBS['cortex-m55']` copies it to `libDSP.a`, as for M4/M7; with `DSP_HELIUM` the Helium library instead (below).
   - Nucleo hwdef: `HAL_GYROFFT_ENABLED 0` removed, so the default (program size limit above 1024 KB) turns it on. `AP_HAL_ChibiOS/DSP.cpp` unchanged: the 5.6.0 scalar internals it calls are in the library with the signatures it declares.
-  - Left keyed on `STM32H7` in shared code, so the N6 gets F4/F7 FFT limits: window up to 256 and default 32 with overlap 0.5 (`AP_GyroFFT.cpp:38-50, 220`), the 512/1024 tables (`DSP.cpp:107`), `HAL_HNF_MAX_FILTERS` 30 rather than 78 (`AP_HAL_Boards.h:330-342`; harmonic notch, not FFT, but tracking feeds it). Widen after the board shows the CPU time.
+  - FFT limits: `|| defined(STM32N6)` next to `STM32H7` gives the N6 the H7 values: window up to 512, default 64, overlap 0.75 (`AP_GyroFFT.cpp:38-50, 220`; the `#if 0` delay estimate at `:655` left alone) and the 512/1024 tables of the scalar path (`DSP.cpp`). Still keyed on `STM32H7`: `HAL_HNF_MAX_FILTERS` 30 rather than 78 (`AP_HAL_Boards.h:330-342`; harmonic notch, not FFT).
+- Gyro FFT on Helium (Phase 6, 2026-12-05, builds and QEMU; README Phase 6):
+  - `libraries/AP_GyroFFT/CMSIS-DSP`: CMSIS-DSP v1.18.0 for `-mcpu=cortex-m55 -DARM_MATH_MVEF`, patched to expose `stage_rfft_f32` and `arm_bitreversal_32_mve` (`Tools/scripts/build_cmsis_dsp_lib.py`, target `cortexM55lfdp_mve`).
+  - `AP_HAL_ChibiOS/DSP_Helium.{h,cpp}`: `ChibiOS::HeliumRFFT` holds the v1.18.0 instance as 12 words (size and alignment checked by `static_assert`) and runs the three FFT steps; `DSP.h` picks it for `_fft_instance` with `HAL_DSP_HELIUM`, and `DSP.cpp`'s constructor and steps 2-4 call it. The source includes `hwdef.h` and its own header only, and stops with `#error` if built without MVE.
+  - Generator (`chibios_hwdef.py`, cortex-m55 branch, app builds only): `env DSP_HELIUM` from `HAL_DSP_HELIUM` (default 1), and `#define HAL_DSP_HELIUM 1` under `#ifndef` in `hwdef.h` (after the hwdef's own defines).
+  - waf: `ap_library.py` `AP_LIB_SOURCE_EXTRA_CXXFLAGS` (`"<library>/<file>"` to extra flags, appended to that source's task env, each task's env being its own derived copy); `chibios.py` sets it for `AP_HAL_ChibiOS/DSP_Helium.cpp` (`-mcpu=cortex-m55`, then the CMSIS-DSP include folder ahead of CMSIS_5's) and links the Helium library.
   - ChibiOS (`2555d6f2d`): the ALT port zeroes VPR in a new thread's frame (core-m55.md).
 - SPI and I2C (2026-12-05, details in peripherals.md):
   - `SPIDevice.cpp`: v2 API path under `HAL_LLD_SELECT_SPI_V2` (set by the ChibiOS N6 platform only): CFG1/CFG2 as H7, `data_cb`/`error_cb`, waits through `spi_wait_S()` = `spiSynchronizeS()`, and aborts on any non-OK result. v1 platforms compile to the same code.
