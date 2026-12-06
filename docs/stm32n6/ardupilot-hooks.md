@@ -109,9 +109,10 @@ Builds only; the boot logic followed in J5 (below). Every key is new or read onl
 Builds only; the flow and the choices behind it in boot.md (Boot flow). Changes outside N6-only code are guarded by `STM32N6` or `HAL_BOOTLOADER_BUILD`, and the H7 binaries checked stay byte-identical.
 
 - `H/common/board.c`: `stm32n6_tcm_split_ok()` (now global) and, in bootloaders, `stm32n6_tcm_apply()`, `stm32n6_xspi_handover()` and the `stm32n6_boot_ccipr6` capture in `__early_init`, MPU first; apps keep `stm32n6_tcm_check()`.
-- `H/common/stm32_util.{c,h}`: `stm32n6_restore_clock_muxes()` (ES_28) and the macro `stm32_before_software_reset()` (empty except on N6), called in `Scheduler::reboot` in place of a blank line.
+- `H/common/stm32_util.{c,h}`: `stm32n6_restore_clock_muxes()` (ES_28; RTCSEL to LSI with LSI running, the rest to 0) and the macro `stm32_before_software_reset()` (empty except on N6), called in `Scheduler::reboot` in place of a blank line.
 - `Tools/AP_Bootloader/support.cpp`: the NOR app slot behind `flash_func_*`, `stm32n6_load_app()`, `stm32n6_stop_peripherals()`, `get_mcu_id()` from the ROM's revision word; `mcu_n6.h` revisions by cut.
-- `Tools/AP_Bootloader/bl_protocol.cpp`: the generic `jump_to_app()`/`do_jump()` serve N6 with an N6 arm (copy and TCM check first, peripherals stopped, MPU, stack limits, NVIC, CONTROL); `PROTO_CHIP_FULL_ERASE` on for N6.
+- `Tools/AP_Bootloader/bl_protocol.cpp`: the generic `jump_to_app()`/`do_jump()` serve N6 with an N6 arm (copy and TCM check first, peripherals stopped, interrupts off before the APB clocks, MPU, stack limits, NVIC, CONTROL); `PROTO_CHIP_FULL_ERASE` on for N6; an `#error` if `BOOT_DELAY_ADDRESS` is ever defined for N6 (`PROTO_SET_DELAY` writes a single word).
+- `Tools/scripts/uploader.py`: `ERASE_TIMEOUT` by board ID, 70 s for the Nucleo (1178), 20 s for all others as before.
 - `Tools/AP_Bootloader/AP_Bootloader.cpp`: the app copy after `flash_init()`, the TCM refusal before `try_boot`.
 - `Tools/AP_Bootloader/wscript`: `AP_FlashIface` also for bootloaders with `BOOTLOADER_FSBL_HEADER`.
 - Nucleo `hwdef.dat` and `hwdef-bl.dat`: `AP_CHECK_FIRMWARE_ENABLED 1` (generator output changes only there).

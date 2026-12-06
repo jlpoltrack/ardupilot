@@ -51,7 +51,7 @@ Every result is from builds; nothing has run on a board yet (the Nucleo was not 
   - J1 done: ChibiOS `XSPIv1` WSPI driver, IC3 50 MHz.
   - J2+J3 done: ArduPilot WSPI/XSPI glue, generator keys `EXT_FLASH_BASE`/`EXT_FLASH_MAX_MB`, `AP_FlashIface_MX25UM`, `examples/mx25um_test`.
   - J4 done: bootloader builds as the FSBL at 0x34180400 with the v2.3 header writer (`Tools/ardupilotwaf/stm32n6_fsbl.py`).
-  - J5 done (builds only): the boot flow, below and boot.md (Boot flow); its board proof is in hardware-checks.md (Phase 4, boot flow) and is the first thing to run on the Nucleo.
+  - J5 done (builds only): the boot flow, below and boot.md (Boot flow); its board proof is in hardware-checks.md (Phase 4, boot flow) and is the first thing to run on the Nucleo. Review fixes (2026-12-05): ES_28 puts RTCSEL to LSI (0x2) with LSI running instead of 0; interrupts off before the jump turns off the APB clocks (TIM2 tick); `uploader.py` waits 70 s for the Nucleo's erase; the XSPI1 abort waits for BUSY = 0; `--boot-delay` unsupported (boot.md).
   - J6 done (builds only): parameter storage in the NOR, below and boot.md (Parameter storage in the NOR); board proof in hardware-checks.md (Phase 4, J6), to run after the J5 list.
 - **Next** (from Later, in the owner's order): Ethernet, then Phase 6 Helium; USB high speed and the other Later items where they fit. Open for the owner: 32 KB parameter storage (four NOR blocks instead of two, after an upstream `AP_FlashStorage` fix; boot.md).
 - The branch builds SITL again (J6 fixed a `-Wundef` break from J2/J3 in `WSPIDevice.h`).
@@ -80,7 +80,7 @@ Done 2026-12-05 (builds only): what each step became, the choices where the docu
 6. `check_good_firmware` on the RAM copy (`FLASH_LOAD_ADDRESS` 0x34200000 already set). Hook the copy in before every check: at start (`AP_Bootloader.cpp`) and in `jump_to_app` after an upload (`PROTO_BOOT`).
 7. Jump: stop USB, UARTs and XSPI2 (BUSY=0, flash in SPI mode); MPU; clean the D-cache and invalidate the I-cache; VTOR = 0x34200000, MSP = vector[0], branch to vector[1]; give the `rccDisable*` branches an N6 arm.
 8. `flash_func_*` over the NOR app slot: 64 KB sectors (32), read by indirect read, program through the MX25UM driver. ECC trap: the EXTF path writes the lead words as 0xFF and programs them again later, and program chunks need not be 16-byte aligned; both program a 16-byte ECC chunk twice and turn its ECC off until erase. Buffer whole aligned chunks and write the lead chunk once (ardupilot-hooks.md).
-9. Every software reset in the bootloader and in the app's `Scheduler::reboot` restores the ES_28 muxes first, OTGPHY1CKREFSEL included (USB is not stopped on reboot), with both clock sources running (ES0620 ES_28; clocks-power.md, peripherals.md USB).
+9. Every software reset in the bootloader and in the app's `Scheduler::reboot` restores the ES_28 muxes first, OTGPHY1CKREFSEL included (USB is not stopped on reboot), with both clock sources running (ES0620 ES_28; clocks-power.md, peripherals.md USB). (RTCSEL's default is 0x2, LSI, not 0: fixed after review.)
 10. Chip ID: `get_mcu_id()` returns 0 today; IDCODE needs the debug clock and reads wrong on rev B (ES_6).
 
 Board proof (hardware-checks.md): CubeProgrammer writes `_bl.bin` at 0x70000000; flash boot (JP1 1-2, JP2 1-2) reaches the bootloader on USB; `uploader.py` writes the app; a power cycle boots the app from NOR; a software reboot boots again (ES_28); a wrong TCM split triggers apply-and-reset.
