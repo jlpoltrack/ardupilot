@@ -782,7 +782,7 @@ def configure(cfg):
         crashdump_flash_enabled = False
     env.ENABLE_CRASHDUMP_FATFS = crashdump_fatfs_enabled
     env.ENABLE_CRASHDUMP_FLASH = crashdump_flash_enabled
-    env.ENABLE_CRASHDUMP = crashdump_fatfs_enabled or crashdump_flash_enabled
+    env.ENABLE_CRASHDUMP = crashdump_fatfs_enabled or crashdump_flash_enabled or bool(env.ENABLE_CRASHDUMP_NOR)
 
     if env.DEBUG or env.DEBUG_SYMBOLS:
         env.CHIBIOS_BUILD_FLAGS += ' ENABLE_DEBUG_SYMBOLS=yes'
