@@ -198,7 +198,7 @@ Done 2026-12-05, lifetime reworked after review the same day (builds and QEMU; n
 - Region: the last 35 64 KB blocks, 0x3DD0000-0x3FFFFFF (`HAL_CRASHDUMP_NOR_OFFSET`, `HAL_CRASHDUMP_NOR_SIZE` in the Nucleo hwdef).
   - Owner's choice of place (2026-12-05): the top of the NOR, so the free space after storage stays contiguous for logs, and the dump sits at a fixed address that is easy to find.
   - The size fits the dump: the RAM regions of `HAL_CC_MEMORY_REGIONS` are 2,219,008 bytes, plus under 1 KB of registers and fault status, plus a header page. 34 blocks would leave about 9 KB, so 35. `CrashDump_nor.cpp` checks at build time that the regions fit.
-  - Exact size and the lifetime below are for the owner to confirm.
+  - The owner confirmed the size and the lifetime below (2026-12-06).
 - Nothing special about the top blocks (MX25UM51245G v1.6).
   - BP3-BP0 default to 0, unprotected (9-1, Status Register).
   - TB defaults to 0 (top), which only matters with BP set (9-2, Configuration Register).

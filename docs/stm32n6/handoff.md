@@ -76,7 +76,7 @@ Every result is from builds; nothing has run on a board yet (the Nucleo was not 
   2. `@SYS/flash.bin`: done.
   3. I2C ES_8 BERR: done.
   4. MCU temperature/VREFINT: done.
-  5. Crash dumps (CrashCatcher on ARMv8-M, dump in the NOR): done; the owner to confirm the region size and the dump lifetime.
+  5. Crash dumps (CrashCatcher on ARMv8-M, dump in the NOR): done; region size and dump lifetime confirmed by the owner (2026-12-06).
   6. Ethernet, if a use for it comes up.
   7. Helium notch/LPF, only if board measurements show the fast loop short of time.
   8. USB high speed.
@@ -96,10 +96,10 @@ Every result is from builds; nothing has run on a board yet (the Nucleo was not 
   - The rest, 0x340000-0x3DCFFFF, is free (logs later).
 - Crash dump region details (boot.md, Crash dumps in the NOR):
   - It is now 35 blocks, 0x3DD0000-0x3FFFFFF, for 2.2 MB of RAM regions; 34 would leave 9 KB.
-  - Lifetime, matching H7 (proposed after review, 2026-12-05): the header is read at boot, so a dump is visible from boot, also after a watchdog reboot in flight. It is kept across boots, and the `ARMING_CRSDP_IGN` pre-arm check fails until the user sets that parameter. It is erased, only while disarmed, when the firmware changes (the header records the image CRCs) or at the first boot after `ARMING_CRSDP_IGN` was set, which AP_Arming then resets to 0. While a dump is kept, a new crash is not recorded, as on H7.
+  - Lifetime, matching H7 (owner confirmed size and lifetime, 2026-12-06): the header is read at boot, so a dump is visible from boot, also after a watchdog reboot in flight. It is kept across boots, and the `ARMING_CRSDP_IGN` pre-arm check fails until the user sets that parameter. It is erased, only while disarmed, when the firmware changes (the header records the image CRCs) or at the first boot after `ARMING_CRSDP_IGN` was set, which AP_Arming then resets to 0. While a dump is kept, a new crash is not recorded, as on H7.
   - The region is erased ahead while disarmed, so a fault only programs pages.
   - Nothing special applies to the top blocks while BP, TB and WPSEL stay at their defaults.
-  - **For the owner to confirm: the exact size and the lifetime.**
+  - Known gap, accepted: a crash in the second or so between an acknowledged erase and AP_Arming resetting `ARMING_CRSDP_IGN` is erased at the next boot unreported.
 - Parameter storage 32 KB (`HAL_STORAGE_SIZE 32768`, `HAL_EXTFLASH_STORAGE_SECTOR_BLOCKS 2`), accepting AP_Param's backup copy and so twice the parameter writes (2026-12-05).
 - Parameters live in the NOR permanently; the carrier board has no FRAM (2026-12-05).
 - First bootloader install with STM32CubeProgrammer and the external loader; updates afterwards over USB with `uploader.py`.
