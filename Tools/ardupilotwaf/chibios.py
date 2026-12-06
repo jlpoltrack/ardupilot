@@ -931,6 +931,8 @@ def build(bld):
     DSP_LIBS = {
         'cortex-m4' : 'libarm_cortexM4lf_math.a',
         'cortex-m7' : 'libarm_cortexM7lfdp_math.a',
+        # scalar build, Tools/scripts/build_cmsis_dsp_lib.py
+        'cortex-m55' : 'libarm_cortexM55lfdp_nomve_math.a',
     }
     if bld.env.CORTEX in DSP_LIBS:
         libname = DSP_LIBS[bld.env.CORTEX]
