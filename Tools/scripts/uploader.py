@@ -253,6 +253,12 @@ class uploader(object):
     PROG_MULTI_MAX  = 252            # protocol max is 255, must be multiple of 4
     READ_MULTI_MAX  = 252            # protocol max is 255
 
+    # erase timeouts in seconds above the default 20 s, by board ID. Nucleo-N657X0-Q: 32 NOR blocks
+    # of up to 2 s each (MX25UM51245G tBE max)
+    ERASE_TIMEOUT = {
+        1178: 70.0,
+    }
+
     NSH_INIT        = bytearray(b'\x0d\x0d\x0d')
     NSH_REBOOT_BL   = b"reboot -b\n"
     NSH_REBOOT      = b"reboot\n"
@@ -476,7 +482,7 @@ class uploader(object):
                         uploader.EOC)
 
         # erase is very slow, give it 20s
-        timeout = 20.0
+        timeout = self.ERASE_TIMEOUT.get(self.board_type, 20.0)
         deadline = time.time() + timeout
         while time.time() < deadline:
 
