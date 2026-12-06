@@ -754,6 +754,13 @@ def configure(cfg):
         cfg.fatal("Failed to process hwdef.dat")
     hal_common.process_hwdef_results(cfg, hwdef_obj)
 
+    if env.DSP_HELIUM:
+        # Helium (MVE) only for the gyro FFT steps, with CMSIS-DSP v1.18.0's headers ahead of CMSIS_5's
+        env.AP_LIB_SOURCE_EXTRA_CXXFLAGS['AP_HAL_ChibiOS/DSP_Helium.cpp'] = [
+            '-mcpu=cortex-m55',
+            '-I' + srcpath('libraries/AP_GyroFFT/CMSIS-DSP/include'),
+        ]
+
     if env.IOMCU_BOOTLOADER:
         # The F1 IOMCU ABI leaves only 4 KiB for ChibiOS and the protocol.
         env.CHIBIOS_BUILD_FLAGS += ' USE_LTO=yes USE_OPT="-fomit-frame-pointer -ffat-lto-objects"'
@@ -935,10 +942,12 @@ def build(bld):
         'cortex-m55' : 'libarm_cortexM55lfdp_nomve_math.a',
     }
     if bld.env.CORTEX in DSP_LIBS:
-        libname = DSP_LIBS[bld.env.CORTEX]
+        libpath = os.path.join(bld.env.SRCROOT, 'libraries/AP_GyroFFT/CMSIS_5/lib', DSP_LIBS[bld.env.CORTEX])
+        if bld.env.DSP_HELIUM:
+            # Helium build of CMSIS-DSP v1.18.0, Tools/scripts/build_cmsis_dsp_lib.py
+            libpath = os.path.join(bld.env.SRCROOT, 'libraries/AP_GyroFFT/CMSIS-DSP/lib/libarm_cortexM55lfdp_mve_math.a')
         # we need to copy the library on cygwin as it doesn't handle linking outside build tree
-        shutil.copyfile(os.path.join(bld.env.SRCROOT,'libraries/AP_GyroFFT/CMSIS_5/lib',libname),
-                        os.path.join(bld.env.BUILDROOT,'modules/ChibiOS/libDSP.a'))
+        shutil.copyfile(libpath, os.path.join(bld.env.BUILDROOT,'modules/ChibiOS/libDSP.a'))
         bld.env.LIB += ['DSP']
     bld.env.LIB += ['ch']
     if bld.env.PICOLIBC:

@@ -293,6 +293,19 @@ def double_precision_check(tasks):
                 t.env.CXXFLAGS = ap.set_double_precision_flags(t.env.CXXFLAGS)
 
 
+def source_flags_check(tasks):
+    '''append AP_LIB_SOURCE_EXTRA_CXXFLAGS["<library>/<file>"] to that source's own compile flags'''
+    extra = tasks[0].env.AP_LIB_SOURCE_EXTRA_CXXFLAGS if tasks else None
+    if not extra:
+        return
+    for t in tasks:
+        if len(t.inputs) == 1:
+            src = t.inputs[0].parent.name + '/' + t.inputs[0].name
+            if src in extra:
+                # each task has its own env (derived from the task generator's)
+                t.env.CXXFLAGS = t.env.CXXFLAGS + extra[src]
+
+
 def gsoap_library_check(bld, tasks):
     '''check for tasks marked as gSOAP library source'''
 
@@ -320,6 +333,7 @@ def ap_library_register_for_check(self):
 
     custom_flags_check(self)
     double_precision_check(self.compiled_tasks)
+    source_flags_check(self.compiled_tasks)
     if self.env.ENABLE_ONVIF:
         gsoap_library_check(self.bld, self.compiled_tasks)
 
@@ -394,3 +408,5 @@ def configure(cfg):
     cfg.env.AP_LIB_EXTRA_CFLAGS = dict()
     cfg.env.DOUBLE_PRECISION_SOURCES = dict()
     cfg.env.DOUBLE_PRECISION_LIBRARIES = dict()
+    # extra C++ flags for single library sources, e.g. {'AP_HAL_ChibiOS/DSP_Helium.cpp': ['-mcpu=cortex-m55']}
+    cfg.env.AP_LIB_SOURCE_EXTRA_CXXFLAGS = dict()
