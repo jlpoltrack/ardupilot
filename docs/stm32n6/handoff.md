@@ -138,4 +138,19 @@ Ethernet (LAN8742A on RMII; N6 MAC is a newer version of the H7's, a bus master 
 - One subsystem per commit, `Subsystem: description`; no `Co-Authored-By: Claude` trailer.
 - Docs move with code: each job updates README status, the topic doc, `ardupilot-hooks.md` and `hardware-checks.md`.
 - Jobs went to subagents at the Opus tier (senior-coder for code, senior-researcher for read-only research) with a written brief; the orchestrator reviewed shared-code diffs before pushing.
+- After each job, before pushing: a small independent review (senior-researcher, read-only) of the job's commits, given the code and the risky areas but not the implementer's conclusions; its confirmed findings are fixed first. Reason: the J5 and J6 reviews each found a real bug the implementer had missed.
 - Before a release: a Fable code review (principal-researcher) of the changes since the last review.
+
+## Rules for every job brief
+
+A brief names its task, the base commit and the job's scope; these rules apply without being repeated in it:
+
+- Read `AGENTS.md`, this handoff and the topic docs first; cite vendor documents for every register fact; never write in `vendor/`.
+- Build with the venv python (Machine setup); after ChibiOS changes force the rebuild (Build commands).
+- One simple command per shell call (no `;`/`&&` chains, loops or heredocs); longer steps go in a script in the session's scratch folder.
+- Every long run (builds, QEMU, tests) gets a hard timeout that fires without output, and streams progress to a log in the scratch folder.
+- Run the checks in "Checks every job ran"; report sizes and any new warnings.
+- ChibiOS changes go on the fork's `stm32n6` branch with 2-space indent, then a `modules:` bump.
+- Commit locally, one subsystem per commit; never push: the orchestrator pushes after its review.
+- Update the docs listed above and `hardware-checks.md` with what the board must prove.
+- Report concisely: commits, what each item became and its document basis, check results, what is unverified.
