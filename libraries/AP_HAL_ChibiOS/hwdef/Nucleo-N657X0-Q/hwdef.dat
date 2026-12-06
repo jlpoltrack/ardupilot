@@ -31,9 +31,12 @@ define HAL_STORAGE_SIZE 32768
 # storage thread: a write through the XSPI driver that nests an erase and rewrite needs about 1.2 KB
 define STORAGE_THD_WA_SIZE 2048
 
-# TODO(N6): not ported yet, see docs/stm32n6/README.md Phase 3
-# CrashCatcher has ARMv7-M assembly only
-define AP_CRASHDUMP_ENABLED 0
+# crash dumps in the last 35 64 KB blocks of the NOR, below 64 MB (docs/stm32n6/boot.md, NOR layout):
+# all RAM regions fit (CrashDump_nor.cpp checks), erased ahead while disarmed
+define AP_CRASHDUMP_FLASH_ENABLED 0
+define AP_CRASHDUMP_NOR_ENABLED 1
+define HAL_CRASHDUMP_NOR_OFFSET 0x3DD0000
+define HAL_CRASHDUMP_NOR_SIZE 0x230000
 
 # LEDs, active low
 PG10 LED_RED OUTPUT HIGH

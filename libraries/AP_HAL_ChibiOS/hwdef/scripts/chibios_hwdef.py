@@ -1032,13 +1032,24 @@ class ChibiOSHWDef(hwdef.HWDef):
             f.write('#ifndef AP_CRASHDUMP_FLASH_ENABLED\n')
             f.write('#define AP_CRASHDUMP_FLASH_ENABLED %u\n' % crashdump_flash)
             f.write('#endif\n')
+        # external NOR backend (CrashDump_nor.cpp), for MCUs without internal flash
+        crashdump_nor = (bool(self.intdefines.get('AP_CRASHDUMP_NOR_ENABLED', False)) and
+                         not is_periph and not self.is_bootloader_fw())
+        if crashdump_nor and (crashdump_fatfs or crashdump_flash):
+            self.error("AP_CRASHDUMP_NOR_ENABLED excludes the SD and flash crash dump backends")
         f.write('#undef AP_CRASHDUMP_ENABLED\n')
-        f.write('#define AP_CRASHDUMP_ENABLED (AP_CRASHDUMP_FATFS_ENABLED || AP_CRASHDUMP_FLASH_ENABLED)\n')
+        if crashdump_nor:
+            f.write('#define AP_CRASHDUMP_ENABLED (AP_CRASHDUMP_FATFS_ENABLED || AP_CRASHDUMP_FLASH_ENABLED || '
+                    'AP_CRASHDUMP_NOR_ENABLED)\n')
+        else:
+            f.write('#define AP_CRASHDUMP_ENABLED (AP_CRASHDUMP_FATFS_ENABLED || AP_CRASHDUMP_FLASH_ENABLED)\n')
 
         self.env_vars['CRASHDUMP_FATFS_SUPPORTED'] = crashdump_fatfs_supported
         self.env_vars['ENABLE_CRASHDUMP_FATFS'] = crashdump_fatfs
         self.env_vars['ENABLE_CRASHDUMP_FLASH'] = crashdump_flash
-        self.env_vars['ENABLE_CRASHDUMP'] = crashdump_fatfs or crashdump_flash
+        self.env_vars['ENABLE_CRASHDUMP'] = crashdump_fatfs or crashdump_flash or crashdump_nor
+        if crashdump_nor:
+            self.env_vars['ENABLE_CRASHDUMP_NOR'] = True
 
     def write_mcu_config(self, f):
         '''write MCU config defines'''
