@@ -408,6 +408,7 @@ static void wait_bits(volatile uint32_t &reg, uint32_t mask, uint32_t value)
     const uint32_t start = DWT->CYCCNT;
     while ((reg & mask) != value) {
         if (uint32_t(DWT->CYCCNT - start) > STM32_SYS_D1CPRE_CK/10U) {
+            stm32_before_software_reset();
             NVIC_SystemReset();
         }
         stm32_watchdog_pat();
@@ -634,6 +635,7 @@ static void usb_poll()
     usb_debug.startup_cycles += uint32_t(now-usb_debug.last_cycle);
     usb_debug.last_cycle = now;
     if (usb_debug.stopped && !usb_debug.session_active && usb_debug.startup_cycles > uint64_t(STM32_SYS_D1CPRE_CK)*30) {
+        stm32_before_software_reset();
         NVIC_SystemReset();
     }
     const uint32_t status = usb_debug.otg->GINTSTS;
@@ -1606,6 +1608,7 @@ static void command(uint32_t packet_length)
         }
         usb_debug.reply[2*length] = 0;
     } else if (strcmp(usb_debug.packet, "qRcmd,7265736574") == 0 || strcmp(usb_debug.packet, "k") == 0) {
+        stm32_before_software_reset();
         NVIC_SystemReset();
     }
 }
