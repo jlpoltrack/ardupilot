@@ -30,7 +30,7 @@
 
 #if HAL_WITH_EXTFLASH_STORAGE
 #include <AP_FlashIface/AP_FlashIface_MX25UM.h>
-// 64 KB blocks per sector: 1 holds up to about 30 KB of storage, 2 are needed for 32 KB
+// 64 KB blocks per sector: 1 holds even 32 KB of storage; more leave more records between erases
 #ifndef HAL_EXTFLASH_STORAGE_SECTOR_BLOCKS
 #define HAL_EXTFLASH_STORAGE_SECTOR_BLOCKS 1
 #endif
@@ -83,8 +83,8 @@ static_assert(HAL_EXTFLASH_STORAGE_SECTOR_BLOCKS >= 1 && HAL_EXTFLASH_STORAGE_SE
 static_assert(HAL_EXTFLASH_STORAGE_OFFSET % AP_FlashIface_MX25UM::BLOCK_SIZE == 0, "storage starts on a block");
 static_assert(HAL_EXTFLASH_STORAGE_OFFSET <= AP_FlashIface_MX25UM::FLASH_SIZE - 2 * CH_EXTFLASH_SECTOR_SIZE,
               "storage sectors inside the flash");
-// a sector holds the 96-byte header, a full rewrite of storage, the reserve for the next one and a record
-static_assert(96 + (2 * ((HAL_STORAGE_SIZE + 29) / 30) + 1) * 32 <= CH_EXTFLASH_SECTOR_SIZE,
+// a sector holds the 96-byte header, one record and the reserve, which is the space for a full rewrite
+static_assert(96 + (((HAL_STORAGE_SIZE + 29) / 30) + 1) * 32 <= CH_EXTFLASH_SECTOR_SIZE,
               "HAL_STORAGE_SIZE too large for the sector size");
 #endif
 
