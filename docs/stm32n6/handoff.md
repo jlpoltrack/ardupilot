@@ -53,14 +53,16 @@ Every result is from builds; nothing has run on a board yet (the Nucleo was not 
   - J4 done: bootloader builds as the FSBL at 0x34180400 with the v2.3 header writer (`Tools/ardupilotwaf/stm32n6_fsbl.py`).
   - J5 done (builds only): the boot flow, below and boot.md (Boot flow); its board proof is in hardware-checks.md (Phase 4, boot flow) and is the first thing to run on the Nucleo. Review fixes (2026-12-05): ES_28 puts RTCSEL to LSI (0x2) with LSI running instead of 0; interrupts off before the jump turns off the APB clocks (TIM2 tick); `uploader.py` waits 70 s for the Nucleo's erase; the XSPI1 abort waits for BUSY = 0; `--boot-delay` unsupported (boot.md).
   - J6 done (builds only): parameter storage in the NOR, below and boot.md (Parameter storage in the NOR); board proof in hardware-checks.md (Phase 4, J6), to run after the J5 list.
-- **Next** (from Later, in the owner's order): Ethernet, then Phase 6 Helium; USB high speed and the other Later items where they fit. Open for the owner: 32 KB parameter storage (four NOR blocks instead of two, after an upstream `AP_FlashStorage` fix; boot.md).
+  - J6 review fixes (2026-12-05): the `AP_FlashStorage` last-block defect fixed (upstream candidate), 32 KB storage in four NOR blocks (owner), at most three storage re-inits per boot (boot.md, Parameter storage in the NOR).
+- **Next** (from Later, in the owner's order): Ethernet, then Phase 6 Helium; USB high speed and the other Later items where they fit.
 - The branch builds SITL again (J6 fixed a `-Wundef` break from J2/J3 in `WSPIDevice.h`).
 
 ## Owner decisions in force
 
 - Never burn the HSLV_VDDIO3 OTP fuse: XSPI2 runs 1-line SDR at 50 MHz (IC3 = PLL1/24). Never run ST's example projects unmodified: they burn it unless built with `NO_OTP_FUSE`.
 - Never leave the flash in octal mode and never write CR2 DEFSOPI/DEFDOPI or the WPSEL/T-B OTP bits (flash RESET# seems to reach only TP7).
-- NOR layout: FSBL1 0x000000 (image with header, <= 256 KB); FSBL2 reserved 0x040000 (don't rely on it, ES_13/14); app slot 0x100000-0x2FFFFF (2 MB); storage 2 x 64 KB at 0x300000; the rest free (logs later).
+- NOR layout: FSBL1 0x000000 (image with header, <= 256 KB); FSBL2 reserved 0x040000 (don't rely on it, ES_13/14); app slot 0x100000-0x2FFFFF (2 MB); storage 4 x 64 KB at 0x300000-0x33FFFF (two sectors of two blocks); the rest free (logs later).
+- Parameter storage 32 KB (`HAL_STORAGE_SIZE 32768`, `HAL_EXTFLASH_STORAGE_SECTOR_BLOCKS 2`), accepting AP_Param's backup copy and so twice the parameter writes (2026-12-05).
 - Parameters live in the NOR permanently; the carrier board has no FRAM (2026-12-05).
 - First bootloader install with STM32CubeProgrammer and the external loader; updates afterwards over USB with `uploader.py`.
 - App slot and RAM image 2048 KB for now.
@@ -87,13 +89,13 @@ Board proof (hardware-checks.md): CubeProgrammer writes `_bl.bin` at 0x70000000;
 
 ## J6: parameter storage in the NOR
 
-Done 2026-12-05 (builds only): design, choices, the 16 KB size limit, endurance and an upstream `AP_FlashStorage` defect in boot.md (Parameter storage in the NOR). The brief as it was:
+Done 2026-12-05 (builds only): design, choices, size, endurance and an upstream `AP_FlashStorage` defect (now fixed in the fork) in boot.md (Parameter storage in the NOR). J6 shipped 16 KB in two blocks; after its review the owner chose 32 KB in four. The brief as it was:
 
 New `StorageBackend::ExtFlash` in `libraries/AP_HAL_ChibiOS/Storage.{h,cpp}`: `AP_FlashStorage` with H7-type 32-byte write-once records (fits the MX25UM's 16-byte ECC chunks), two 64 KB blocks at 0x300000 through `AP_FlashIface_MX25UM`; read at init only, erase (BE4B, up to 2 s) only when disarmed, with `EXPECT_DELAY`. Remove `HAL_USE_EMPTY_STORAGE` from the Nucleo hwdef. Keep `HAL_NO_FLASH_SUPPORT` and `AP_BOOTLOADER_FLASHING_ENABLED 0`. Board proof: a parameter survives a reboot, a forced block switch, and erase is refused while armed.
 
 ## Later
 
-Ethernet (LAN8742A on RMII; N6 MAC is a newer version of the H7's, a bus master needing RIF setup), USB high speed, Phase 6 Helium (gyro FFT first, then notch/LPF), octal copy in the bootloader and bootloader self-update (optional), the remaining `TODO(N6)` items (MCU temperature/VREFINT, I2C ES_8 BERR, ITCM hot-code measurement, `@SYS/flash.bin` reading 0x08000000). Upstream candidates once proven on a board: the FDCAN3 handler mapping fix (`6785198d90`), the DMA3 bugs (forum report). Upstream now, no board needed: `AP_FlashStorage`'s last partial 30-byte block wipes storage at init (H7 type; boot.md, J6), and the `HAL_USE_XSPI` default for non-ChibiOS builds. Owner decision: 32 KB parameter storage in four NOR blocks (needs that fix).
+Ethernet (LAN8742A on RMII; N6 MAC is a newer version of the H7's, a bus master needing RIF setup), USB high speed, Phase 6 Helium (gyro FFT first, then notch/LPF), octal copy in the bootloader and bootloader self-update (optional), the remaining `TODO(N6)` items (MCU temperature/VREFINT, I2C ES_8 BERR, ITCM hot-code measurement, `@SYS/flash.bin` reading 0x08000000). Upstream candidates once proven on a board: the FDCAN3 handler mapping fix (`6785198d90`), the DMA3 bugs (forum report). Upstream now, no board needed: the `AP_FlashStorage` last-block fix (fixed in the fork; a record for a last block reaching past the end of storage wiped storage at init; exposed upstream on G4/L4 AP_Periph boards with 800 or 2000 bytes of flash storage, not on the H7 internal-flash boards, whose layouts never reach the end; boot.md, J6), and the `HAL_USE_XSPI` default for non-ChibiOS builds.
 
 ## Working conventions
 
