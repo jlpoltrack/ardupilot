@@ -357,6 +357,10 @@
 #define HAL_USE_OCTOSPI 0
 #endif
 
+#ifndef HAL_USE_XSPI
+#define HAL_USE_XSPI 0
+#endif
+
 #ifndef __RAMFUNC__
 #define __RAMFUNC__
 #endif
