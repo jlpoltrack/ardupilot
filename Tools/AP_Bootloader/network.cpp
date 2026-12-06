@@ -577,6 +577,7 @@ void BL_Network::web_server(void)
         auto *sock = listen_socket->accept(20);
         if (need_reboot) {
             need_reboot = false;
+            stm32_before_software_reset();
             NVIC_SystemReset();
         }
         if (need_launch) {

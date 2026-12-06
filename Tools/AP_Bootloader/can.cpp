@@ -28,6 +28,7 @@
 #include <drivers/stm32/canard_stm32.h>
 #include "app_comms.h"
 #include <AP_HAL_ChibiOS/hwdef/common/watchdog.h>
+#include <AP_HAL_ChibiOS/hwdef/common/stm32_util.h>
 #include <stdio.h>
 #include <AP_HAL_ChibiOS/CANIface.h>
 #include <AP_CheckFirmware/AP_CheckFirmware.h>
@@ -472,6 +473,7 @@ static void onTransferReceived(CanardInstance* ins,
         break;
 
     case UAVCAN_PROTOCOL_RESTARTNODE_ID:
+        stm32_before_software_reset();
         NVIC_SystemReset();
         break;
     }
