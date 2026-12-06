@@ -20,7 +20,14 @@
 
 #define CRASH_CATCHER_STACK_WORD_COUNT 192
 
-#ifdef __ARM_ARCH_7EM__
+// ARMv8-M Mainline (Cortex-M55): stack limits, ARMv8-M EXC_RETURN and the VPR in the FP frame
+#if defined(__ARM_ARCH_8M_MAIN__) || defined(__ARM_ARCH_8_1M_MAIN__)
+#define CRASH_CATCHER_ARMV8M 1
+#else
+#define CRASH_CATCHER_ARMV8M 0
+#endif
+
+#if defined(__ARM_ARCH_7EM__) || (CRASH_CATCHER_ARMV8M && defined(__ARM_FP))
 #define CRASH_CATCHER_WITH_FPU 1
 #else
 #define CRASH_CATCHER_WITH_FPU 0
@@ -96,6 +103,32 @@ typedef struct {
     uint32_t exceptionLR;
 } CrashCatcherExceptionRegisters;
 
+#if CRASH_CATCHER_ARMV8M
+// the handler pushes the stack limits above CrashCatcherExceptionRegisters
+typedef struct {
+    CrashCatcherExceptionRegisters base;
+    uint32_t msplim;
+    uint32_t psplim;
+} CrashCatcherExceptionRegistersV8M;
+
+/*
+  ARMv8-M state the version 3.0 dump format has no slot for. It is dumped
+  as a memory region at its own address, so GDB reads it by symbol.
+ */
+typedef struct {
+    uint32_t exceptionLR;
+    uint32_t msplim;
+    uint32_t psplim;
+    uint32_t control;
+    uint32_t vpr;
+    uint32_t flags;
+} CrashCatcherArmv8mRegisters;
+
+#define CRASH_CATCHER_V8M_VPR_VALID (1U << 0)
+#define CRASH_CATCHER_V8M_SECURE_FP_CONTEXT (1U << 1)
+#define CRASH_CATCHER_V8M_ADDITIONAL_STATE (1U << 2)
+#endif
+
 #ifdef RUNNING_HOST_TESTS
 #define CRASH_CATCHER_TEST_WRITEABLE
 #else
@@ -118,6 +151,9 @@ extern uint32_t g_crashCatcherStack[CRASH_CATCHER_STACK_WORD_COUNT];
 void CrashCatcher_Entry(const CrashCatcherExceptionRegisters *exception_registers);
 void CrashCatcher_CopyAllFloatingPointRegisters(uint32_t *buffer);
 void CrashCatcher_CopyUpperFloatingPointRegisters(uint32_t *buffer);
+#if CRASH_CATCHER_ARMV8M
+extern CrashCatcherArmv8mRegisters g_crashCatcherArmv8m;
+#endif
 
 #ifdef __cplusplus
 }

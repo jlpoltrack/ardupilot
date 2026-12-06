@@ -33,9 +33,29 @@ static constexpr uintptr_t FAULT_STATUS_REGISTERS = 0xE000ED28U;
 
 alignas(8) uint32_t g_crashCatcherStack[CRASH_CATCHER_STACK_WORD_COUNT];
 
+#if CRASH_CATCHER_ARMV8M
+// EXC_RETURN bits and frame layouts: PM0273 Table 29, Figures 17 and 18
+#define LR_DCRS (1U << 5)
+#define LR_SECURE_STACK (1U << 6)
+#define ADDITIONAL_STATE_WORDS 10U
+#define ADDITIONAL_FP_WORDS 16U
+static constexpr uintptr_t SECURE_FAULT_STATUS_REGISTERS = 0xE000EDE4U; // SFSR, SFAR
+static constexpr uintptr_t FP_CONTEXT_REGISTERS = 0xE000EF34U; // FPCCR, FPCAR
+static constexpr uintptr_t FPCCR_ADDRESS = 0xE000EF34U;
+#define FPCCR_TS (1U << 26)
+
+CrashCatcherArmv8mRegisters g_crashCatcherArmv8m;
+#endif
+
 struct CrashCatcherObject {
     const CrashCatcherExceptionRegisters *exception_registers;
     CrashCatcherStackedRegisters *stacked_registers;
+#if CRASH_CATCHER_ARMV8M
+    // R4-R11 at fault time: the handler's copy, or the frame's if DCRS stacked them
+    const uint32_t *callee_registers;
+    // S16-S31 stacked with the secure FP context (FPCCR.TS), else nullptr
+    const uint32_t *upper_floats;
+#endif
     uint32_t flags;
     CrashCatcherInfo info;
 };
@@ -63,14 +83,40 @@ static CrashCatcherObject initialise(const CrashCatcherExceptionRegisters *excep
     CrashCatcherObject object {};
     object.exception_registers = exception_registers;
     object.info.sp = exception_stack_address(exception_registers);
+#if CRASH_CATCHER_ARMV8M
+    object.callee_registers = &exception_registers->r4;
+    // the app runs Secure only, so the frame is on the Secure stack (EXC_RETURN.S = 1)
+    const uint32_t exc_return = exception_registers->exceptionLR;
+    const auto *v8m = reinterpret_cast<const CrashCatcherExceptionRegistersV8M *>(exception_registers);
+    g_crashCatcherArmv8m = {};
+    g_crashCatcherArmv8m.exceptionLR = exc_return;
+    g_crashCatcherArmv8m.msplim = v8m->msplim;
+    g_crashCatcherArmv8m.psplim = v8m->psplim;
+    __asm__ volatile("mrs %0, control" : "=r"(g_crashCatcherArmv8m.control));
+    if ((exc_return & LR_DCRS) == 0) {
+        // integrity signature, reserved word and R4-R11 below the state context
+        object.callee_registers = static_cast<const uint32_t *>(address_to_pointer(object.info.sp)) + 2U;
+        object.info.sp += ADDITIONAL_STATE_WORDS * sizeof(uint32_t);
+        g_crashCatcherArmv8m.flags |= CRASH_CATCHER_V8M_ADDITIONAL_STATE;
+    }
+#endif
     object.stacked_registers = static_cast<CrashCatcherStackedRegisters *>(address_to_pointer(object.info.sp));
     object.info.lr = object.stacked_registers->lr;
 
     // Cortex-M always stacks eight integer registers on exception entry.
     object.info.sp += 8U * sizeof(uint32_t);
-    // An extended exception frame also contains S0-S15, FPSCR and a reserved word.
+    // An extended exception frame also contains S0-S15, FPSCR and a reserved word (VPR on ARMv8.1-M).
     if ((exception_registers->exceptionLR & LR_FLOAT) == 0) {
         object.info.sp += 18U * sizeof(uint32_t);
+#if CRASH_CATCHER_ARMV8M
+        const uint32_t fpccr = *reinterpret_cast<const volatile uint32_t *>(FPCCR_ADDRESS);
+        if ((fpccr & FPCCR_TS) != 0 && (exc_return & LR_SECURE_STACK) != 0) {
+            // Secure FP state with FPCCR.TS: S16-S31 follow VPR
+            object.upper_floats = static_cast<const uint32_t *>(address_to_pointer(object.info.sp));
+            object.info.sp += ADDITIONAL_FP_WORDS * sizeof(uint32_t);
+            g_crashCatcherArmv8m.flags |= CRASH_CATCHER_V8M_SECURE_FP_CONTEXT;
+        }
+#endif
     }
     // xPSR records the alignment word inserted before the exception frame.
     if ((object.stacked_registers->psr & PSR_STACK_ALIGN) != 0) {
@@ -104,7 +150,11 @@ static void dump_signature()
 static void dump_core_registers(const CrashCatcherObject &object)
 {
     CrashCatcher_DumpMemory(&object.stacked_registers->r0, CRASH_CATCHER_BYTE, 4U * sizeof(uint32_t));
+#if CRASH_CATCHER_ARMV8M
+    CrashCatcher_DumpMemory(object.callee_registers, CRASH_CATCHER_BYTE, 8U * sizeof(uint32_t));
+#else
     CrashCatcher_DumpMemory(&object.exception_registers->r4, CRASH_CATCHER_BYTE, 8U * sizeof(uint32_t));
+#endif
     CrashCatcher_DumpMemory(&object.stacked_registers->r12, CRASH_CATCHER_BYTE, sizeof(uint32_t));
     CrashCatcher_DumpMemory(&object.info.sp, CRASH_CATCHER_BYTE, sizeof(uint32_t));
     CrashCatcher_DumpMemory(&object.stacked_registers->lr, CRASH_CATCHER_BYTE, 3U * sizeof(uint32_t));
@@ -119,7 +169,16 @@ static void dump_floating_point_registers(const CrashCatcherObject &object)
         CrashCatcher_CopyUpperFloatingPointRegisters(&registers[16]);
         memcpy(&registers[0], &object.stacked_registers->floats, sizeof(object.stacked_registers->floats));
         registers[32] = object.stacked_registers->fpscr;
+#if CRASH_CATCHER_ARMV8M
+        // ARMv8.1-M stacks VPR in the reserved word (PM0273 Figure 18)
+        g_crashCatcherArmv8m.vpr = object.stacked_registers->reserved;
+        g_crashCatcherArmv8m.flags |= CRASH_CATCHER_V8M_VPR_VALID;
+        if (object.upper_floats != nullptr) {
+            memcpy(&registers[16], object.upper_floats, ADDITIONAL_FP_WORDS * sizeof(uint32_t));
+        }
+#endif
     } else {
+        // no FP context was active: this creates one, FPSCR from FPDSCR and VPR cleared
         CrashCatcher_CopyAllFloatingPointRegisters(registers);
     }
     CrashCatcher_DumpMemory(registers, CRASH_CATCHER_BYTE, sizeof(registers));
@@ -144,6 +203,23 @@ static void dump_fault_status_registers()
             static_cast<uint32_t>(FAULT_STATUS_REGISTERS + 5U * sizeof(uint32_t)),
             CRASH_CATCHER_WORD
         },
+#if CRASH_CATCHER_ARMV8M
+        {
+            static_cast<uint32_t>(SECURE_FAULT_STATUS_REGISTERS),
+            static_cast<uint32_t>(SECURE_FAULT_STATUS_REGISTERS + 2U * sizeof(uint32_t)),
+            CRASH_CATCHER_WORD
+        },
+        {
+            static_cast<uint32_t>(FP_CONTEXT_REGISTERS),
+            static_cast<uint32_t>(FP_CONTEXT_REGISTERS + 2U * sizeof(uint32_t)),
+            CRASH_CATCHER_WORD
+        },
+        {
+            uint32_t(reinterpret_cast<uintptr_t>(&g_crashCatcherArmv8m)),
+            uint32_t(reinterpret_cast<uintptr_t>(&g_crashCatcherArmv8m) + sizeof(g_crashCatcherArmv8m)),
+            CRASH_CATCHER_WORD
+        },
+#endif
         {UINT32_MAX, UINT32_MAX, CRASH_CATCHER_BYTE}
     };
     dump_memory_regions(regions);
