@@ -25,8 +25,16 @@
 #define AP_CRASHDUMP_FLASH_ENABLED 0
 #endif
 
+#ifndef AP_CRASHDUMP_NOR_ENABLED
+#define AP_CRASHDUMP_NOR_ENABLED 0
+#endif
+
 #if AP_CRASHDUMP_FATFS_ENABLED && AP_CRASHDUMP_FLASH_ENABLED
 #error "SD and flash crash dump backends cannot be enabled together"
+#endif
+
+#if AP_CRASHDUMP_NOR_ENABLED && (AP_CRASHDUMP_FATFS_ENABLED || AP_CRASHDUMP_FLASH_ENABLED)
+#error "the external NOR crash dump backend excludes the SD and flash backends"
 #endif
 
 #if defined(STM32F4) || defined(STM32F7) || defined(STM32H7) || \
@@ -40,8 +48,14 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-#if AP_CRASHDUMP_FATFS_ENABLED || AP_CRASHDUMP_FLASH_ENABLED
+#if AP_CRASHDUMP_FATFS_ENABLED || AP_CRASHDUMP_FLASH_ENABLED || AP_CRASHDUMP_NOR_ENABLED
 #include "CrashCatcher.h"
+#endif
+
+#if AP_CRASHDUMP_NOR_ENABLED && defined(__cplusplus)
+class AP_FlashIface_MX25UM;
+// the storage NOR, once initialised (Storage.cpp)
+void crashdump_nor_attach(AP_FlashIface_MX25UM *flash);
 #endif
 
 #ifdef __cplusplus
@@ -109,6 +123,22 @@ void crashdump_flash_write(const void *memory,
                            CrashCatcherElementSizes element_size,
                            size_t element_count);
 void crashdump_flash_end(void);
+#endif
+
+#if AP_CRASHDUMP_NOR_ENABLED
+/* External NOR backend (CrashDump_nor.cpp). Thread context: */
+// keep or erase the region, one step per call, while disarmed
+void crashdump_nor_update(void);
+// size of the dump found at boot, 0 if none
+uint32_t crashdump_nor_dump_size(void);
+bool crashdump_nor_read(uint32_t offset, uint8_t *data, uint32_t size);
+/* Fault handler context: */
+bool crashdump_nor_start(void);
+const CrashCatcherMemoryRegion *crashdump_nor_memory_regions(void);
+void crashdump_nor_write(const void *memory,
+                         CrashCatcherElementSizes element_size,
+                         size_t element_count);
+void crashdump_nor_end(void);
 #endif
 
 #ifdef __cplusplus

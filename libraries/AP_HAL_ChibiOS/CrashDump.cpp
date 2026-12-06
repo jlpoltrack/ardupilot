@@ -47,6 +47,10 @@ static bool do_flash_crash_dump = true;
 static bool do_sd_crash_dump = false;
 static uint32_t sd_dump_size = 0;
 #endif
+#if AP_CRASHDUMP_NOR_ENABLED
+static bool do_nor_crash_dump = false;
+static bool nor_dump_bkpt = false;
+#endif
 
 static void wait_for_watchdog_or_reset() NORETURN;
 static void wait_for_watchdog_or_reset()
@@ -64,6 +68,9 @@ const CrashCatcherMemoryRegion* CrashCatcher_GetMemoryRegions(void)
     static const CrashCatcherMemoryRegion no_regions[] = {
         {0xFFFFFFFF, 0xFFFFFFFF, CRASH_CATCHER_BYTE}
     };
+#endif
+#if AP_CRASHDUMP_NOR_ENABLED
+    return do_nor_crash_dump ? crashdump_nor_memory_regions() : no_regions;
 #endif
 #if CRASHDUMP_SD_ENABLED
     if (crashdump_sd_ready()) {
@@ -109,6 +116,11 @@ void CrashCatcher_DumpMemory(const void* pvMemory, CrashCatcherElementSizes elem
         crashdump_flash_write(pvMemory, elementSize, elementCount);
     }
 #endif
+#if AP_CRASHDUMP_NOR_ENABLED
+    if (do_nor_crash_dump) {
+        crashdump_nor_write(pvMemory, elementSize, elementCount);
+    }
+#endif
 }
 
 
@@ -144,6 +156,11 @@ void CrashCatcher_DumpStart(const CrashCatcherInfo* pInfo)
         do_flash_crash_dump = crashdump_flash_start(pInfo);
     }
 #endif
+#if AP_CRASHDUMP_NOR_ENABLED
+    // breakpoints continue: no dump for them
+    nor_dump_bkpt = pInfo->isBKPT;
+    do_nor_crash_dump = !pInfo->isBKPT && crashdump_nor_start();
+#endif
 }
 
 CrashCatcherReturnCodes CrashCatcher_DumpEnd(void)
@@ -165,6 +182,15 @@ CrashCatcherReturnCodes CrashCatcher_DumpEnd(void)
         do_flash_crash_dump = false;
     }
     if (g_info.isBKPT) {
+        return CRASH_CATCHER_EXIT;
+    }
+#endif
+#if AP_CRASHDUMP_NOR_ENABLED
+    if (do_nor_crash_dump) {
+        crashdump_nor_end();
+        do_nor_crash_dump = false;
+    }
+    if (nor_dump_bkpt) {
         return CRASH_CATCHER_EXIT;
     }
 #endif

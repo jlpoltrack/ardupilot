@@ -26,7 +26,7 @@
 #include "hwdef/common/stm32_util.h"
 #include "hwdef/common/watchdog.h"
 #include "hwdef/common/flash.h"
-#if AP_CRASHDUMP_FATFS_ENABLED
+#if AP_CRASHDUMP_FATFS_ENABLED || (defined(AP_CRASHDUMP_NOR_ENABLED) && AP_CRASHDUMP_NOR_ENABLED)
 #include "CrashDump.h"
 #endif
 #include <AP_ROMFS/AP_ROMFS.h>
@@ -824,7 +824,9 @@ size_t Util::last_crash_dump_size() const
         return sd_size;
     }
 #endif
-#if AP_CRASHDUMP_FLASH_ENABLED
+#if defined(AP_CRASHDUMP_NOR_ENABLED) && AP_CRASHDUMP_NOR_ENABLED
+    return crashdump_nor_dump_size();
+#elif AP_CRASHDUMP_FLASH_ENABLED
     // check flash
     uint32_t size = stm32_crash_dump_size();
     char* dump_start = (char*)stm32_crash_dump_addr();

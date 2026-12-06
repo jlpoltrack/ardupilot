@@ -24,6 +24,17 @@
 #include <AP_Filesystem/AP_Filesystem.h>
 #include <stdio.h>
 
+// crash dumps in the storage NOR (CrashDump_nor.cpp)
+#if HAL_WITH_EXTFLASH_STORAGE && defined(AP_CRASHDUMP_NOR_ENABLED)
+#if AP_CRASHDUMP_ENABLED && AP_CRASHDUMP_NOR_ENABLED
+#define HAL_CRASHDUMP_NOR 1
+#include "CrashDump.h"
+#endif
+#endif
+#ifndef HAL_CRASHDUMP_NOR
+#define HAL_CRASHDUMP_NOR 0
+#endif
+
 using namespace ChibiOS;
 
 #ifndef HAL_USE_EMPTY_STORAGE
@@ -251,6 +262,10 @@ void Storage::_timer_tick(void)
     }
     if (_dirty_mask.empty()) {
         _last_empty_ms = AP_HAL::millis();
+#if HAL_CRASHDUMP_NOR
+        // crash dump region upkeep shares the NOR and this thread, after storage writes
+        crashdump_nor_update();
+#endif
         return;
     }
 
@@ -342,6 +357,9 @@ void Storage::_flash_load(void)
     if (!ok || !_flash.init()) {
         AP_HAL::panic("Unable to init flash storage");
     }
+#if HAL_CRASHDUMP_NOR
+    crashdump_nor_attach(&_extflash);
+#endif
     // re-inits after write failures are spaced 5 s apart, counted from here
     _last_re_init_ms = AP_HAL::millis();
     // ECC status of the reads since the reset (CR2 0x800 ECCFS, bit 6: a chunk programmed twice)
