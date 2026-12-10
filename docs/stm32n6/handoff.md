@@ -106,6 +106,7 @@ Every result is from builds; nothing has run on a board yet (the Nucleo was not 
 - App slot and RAM image 2048 KB for now.
 - SPI on SPIv4; USB full speed first, high speed later.
 - TCM split: reset split 64/128 KB for now; the owner leans to all-TCM 256/256, decided by board measurement.
+- Flight controller board (2026-12-10): STM32N657I0H3Q (VFBGA178, 0.8 mm pitch) and a W25Q128JVBIQ/BJQ quad NOR on VDDIO3 at 3.3 V, its /RESET tied to NRST; the Nucleo keeps the MX25UM51245G (boot.md, Flight controller MCU and flash).
 - Order: all software first (the ranked list under "Where it stands", Next; gyro FFT ahead of Ethernet, 2026-12-05), then a Nucleo carrier board (sensors, SD, CAN, PWM, UARTs, power; needs the Morpho headers).
 
 ## J5: bootloader boot flow
@@ -133,7 +134,7 @@ New `StorageBackend::ExtFlash` in `libraries/AP_HAL_ChibiOS/Storage.{h,cpp}`: `A
 
 ## Later
 
-Ethernet (LAN8742A on RMII; N6 MAC is a newer version of the H7's, a bus master needing RIF setup), USB high speed, Phase 6 Helium notch/LPF if the board shows the need (the gyro FFT is on Helium), octal copy in the bootloader and bootloader self-update (optional), the remaining `TODO(N6)` items (ITCM hot-code measurement), the Nucleo hwdef's XSPI2 `DEVSIZE` (31, a 4 GB device, where the 64 MB MX25UM51245G is 25; RM0486 `XSPI_DCR1`, bytes = 2^(DEVSIZE+1); the driver's bounds checks cover the end meanwhile). Upstream candidates once proven on a board: the FDCAN3 handler mapping fix (`6785198d90`), the DMA3 bugs (forum report), the ALT port VPR fix (ChibiOS `2555d6f2d`; check upstream ChibiOS trunk first). Upstream now, no board needed: the `AP_FlashStorage` last-block fix (fixed in the fork; a record for a last block reaching past the end of storage wiped storage at init; exposed upstream on G4/L4 AP_Periph boards with 800 or 2000 bytes of flash storage, not on the H7 internal-flash boards, whose layouts never reach the end; boot.md, J6), and the `HAL_USE_XSPI` default for non-ChibiOS builds.
+Ethernet (LAN8742A on RMII; N6 MAC is a newer version of the H7's, a bus master needing RIF setup), USB high speed, Phase 6 Helium notch/LPF if the board shows the need (the gyro FFT is on Helium), octal copy in the bootloader and bootloader self-update (optional), a W25Q128JV flash driver and NOR layout for the flight controller (boot.md, Flight controller MCU and flash), the remaining `TODO(N6)` items (ITCM hot-code measurement), the Nucleo hwdef's XSPI2 `DEVSIZE` (31, a 4 GB device, where the 64 MB MX25UM51245G is 25; RM0486 `XSPI_DCR1`, bytes = 2^(DEVSIZE+1); the driver's bounds checks cover the end meanwhile). Upstream candidates once proven on a board: the FDCAN3 handler mapping fix (`6785198d90`), the DMA3 bugs (forum report), the ALT port VPR fix (ChibiOS `2555d6f2d`; check upstream ChibiOS trunk first). Upstream now, no board needed: the `AP_FlashStorage` last-block fix (fixed in the fork; a record for a last block reaching past the end of storage wiped storage at init; exposed upstream on G4/L4 AP_Periph boards with 800 or 2000 bytes of flash storage, not on the H7 internal-flash boards, whose layouts never reach the end; boot.md, J6), and the `HAL_USE_XSPI` default for non-ChibiOS builds.
 
 ## Working conventions
 

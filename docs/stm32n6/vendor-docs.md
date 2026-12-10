@@ -11,6 +11,7 @@ Kept in `vendor/` at the repo root, excluded locally via `.git/info/exclude` (co
 | `vendor/pm0273-cortex-m55/` | PM0273 STM32 Cortex-M55 programming manual | PDF + `pm0273.txt` |
 | `vendor/um3417-nucleo-n657x0-q/` | UM3417 Nucleo-N657X0-Q user manual, MB1940 schematic | PDF + `.txt` |
 | `vendor/mx25um51245g-nor/` | Macronix MX25UM51245G 1.8 V 512 Mb octal NOR datasheet v1.6 (Nucleo flash) | PDF + `mx25um51245g.txt` |
+| `vendor/w25q128jv-nor/` | Winbond W25Q128JV 3 V 128 Mb quad SPI NOR datasheet Rev F (candidate flight-controller flash; IQ/JQ vs IM/JM variants in 7.1.4 and 11) | PDF + `w25q128jv.txt` |
 | `vendor/tcpp03-m20/` | ST DS13618 Rev 5, TCPP03-M20 USB-C port protection (Nucleo CN8): EN low = dead-battery sink, VBUS passed, no PD needed (6.2, Tables 11-12) | PDF + `tcpp03-m20.txt` |
 | `vendor/an4230-rng/` | AN4230 Rev 15 (October 2026), STM32 RNG validation; Table 3 gives ST's recommended RNG_CR/HTCR/NSCR values per product at a 48 MHz RNG clock (N6 row not certified) | PDF + `an4230.txt` |
 

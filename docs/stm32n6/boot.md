@@ -69,11 +69,42 @@ Researcher study, documents and code only, no measurements. **Recommendation: th
 - Why: under XIP any erase/program on the NOR stops code fetch, so parameters can't live there (existing XIP boards keep them on SD or FRAM); the app is the same RAM-linked image the debugger loads in Phase 1-3 and keeps its own clock init (under XIP the bootloader must set the final clocks); the copy can run in 1-line SPI like the ROM, so no one-way `VDDIO3_HSLV` fuse, no octal DTR calibration, no memory-mapped mode and none of its errata (ES_55, ES_257, ES_62/64); RAM is ample: ~2 MB code + ~2 MB data vs ArduCopter 1.64 MB and 1055 KB total RAM on an H743.
 - Layout (decided, owner 2026-12-05): app linked and copied to AXISRAM3-7 at 0x34200000 (2048 KB contiguous, shut down at reset, so the bootloader powers them), clear of the bootloader at 0x34180000. Dev boot loads the same image with `Tools/scripts/stm32n6_devboot_load.sh`, which powers the RAM first. Power-up per RAM (RM0486 10.4): clear `RAMCFG_AXISRAMxCR.SRAMSD` (bit 20; CR at 0x52023100 + 0x80 × (x-3)), read back, then set `RCC_MEMENR` (set alias `MEMENSR` 0x56028A4C: bits 0-3 AXISRAM3-6, bit 10 CACHEAXIRAM = AXISRAM7, which has no `SRAMSD`). Copy time est. 10 ms (octal) to 0.3 s (1-line, 2 MB).
 - Bootloader: fits easily in the ROM's 511 KB window (256 KB if a second copy is kept at flash offset 0x40000); must bring up XSPI in every option; needs only its own clocks, the app reinitialises.
-- Nucleo: 1-line copy first; parameters in the NOR (`Storage.cpp` backend, J6; the carrier board has no FRAM, owner 2026-12-05). Flight controller: FRAM + SD, flash RESET# tied to NRST, octal read for fast watchdog reboots, two app slots, signed FSBL.
+- Nucleo: 1-line copy first; parameters in the NOR (`Storage.cpp` backend, J6; the carrier board has no FRAM, owner 2026-12-05). Flight controller: FRAM + SD, flash RESET# tied to NRST, quad read for fast watchdog reboots (was octal before the 2026-12-10 flash choice), two app slots, signed FSBL. MCU and flash: [Flight controller MCU and flash](#flight-controller-mcu-and-flash-decided-owner-2026-12-10).
 - What would change it: using the NPU (AXISRAM3-6 are its memory), firmware growing past ~2 MB.
 - ArduPilot work for this option: an XSPI LLD in ChibiOS; `WSPIDevice.cpp:70-91` (OCTOSPI-specific); `AP_FlashIface_JEDEC.cpp` (no Macronix entry, quad or Winbond octal only, 24-bit addressing, 32 MB cap); `chibios_hwdef.py` (0x90000000 base, 32 MB check, internal-flash assumptions, a RAM-only linker branch); `Tools/ardupilotwaf/chibios.py:165-168` plus a step writing the ROM header; in the bootloader replace `start_xip_mode` (`bl_protocol.cpp:260-265`) with the RAM copy and point `APP_START_ADDRESS` and `AP_CheckFirmware.cpp` at it; per-family clock gating before the jump (`bl_protocol.cpp:311-327`); bootloader self-update writes NOR offset 0 (`Util.cpp:234`).
 - Board measurements that settle it: CPUInfo and loop time with code in AXISRAM3-6, AXISRAM1/2, ITCM and (for comparison) XIP; 2 MB copy time in 1-line mode; free RAM; software and watchdog reset with the flash left in octal mode; `SYSCFG_NPU_ICNCR` interleaving at reset; cache sizes (CCSIDR).
 - Macronix MX25UM51245G datasheet now in `vendor/mx25um51245g-nor/` (sector sizes, erase times, endurance, 1-line clock limit, dummy cycles to be extracted).
+
+## Flight controller MCU and flash (decided, owner 2026-12-10)
+
+For the later flight controller board; the Nucleo keeps its MX25UM51245G. Under load-and-run the NOR only boots, stores and fills RAM once, so the Macronix part's octal DTR and XIP buy nothing.
+
+MCU: **STM32N657I0H3Q**, VFBGA178, 12 x 12 mm, 0.8 mm pitch (DS14791 2, Table 5; in stock at Digikey 2026-12-10).
+
+- Part code (DS14791 7): N6**5**x = crypto (SAES, CRYP, PKA), N6**4**x = none; N6x**7** = Neural-ART, N6x**5** = none; then pins: Z 142, A 169, I 178, B 198, L 223, X 264. All have 4.2 MB SRAM and 600/800 MHz.
+- I0 counts (DS table, "for reference", confirm in the AF tables): 106 I/Os, 4 USART + 4 UART + LPUART, 1 advanced + 10 general-purpose timers, 6 SPI, 4 I2C, 3 FDCAN, 2 OTG HS, 1 SDMMC, Ethernet RMII (no RGMII), one 8-bit XSPI.
+- Why: 0.8 mm pitch routes on an ordinary 4-6 layer board with through vias; enough UARTs, timers, CAN and SD for a flight controller.
+- Crypto die kept for the signed FSBL: the ROM verifies ECDSA with hardware accelerators (UM3234 1). That an N64x cannot do ROM authentication is inferred, not stated by ST.
+- The NPU is unused and stays off: AXISRAM3-6, the app's RAM, are its memory.
+- No new MCU file: the I0 uses `STM32N657xx.py`; only the board hwdef differs (pinout per DS14791 4).
+- Rejected: N655A0/N657A0 (169, 0.4 mm pitch, no SDMMC, 6 serial ports), N655L0 (223, 0.5 mm pitch needs HDI), N647B0 (198, 0.65 mm, no crypto).
+
+Flash: **Winbond W25Q128JVBIQ** (TFBGA-24 8 x 6 mm, 5x5 ball array), or **W25Q128JVBJQ** (-40 to +105 °C) if the price is close; **W25Q128JVFIQ** (SOIC-16 300-mil) if hand soldering matters. Datasheet Rev F in `vendor/w25q128jv-nor/`.
+
+- 16 MB, so every address stays within 3-byte addressing, the window the ROM's `0x0B` read uses.
+- **IQ/JQ, not IM/JM** (datasheet 7.1.4, 11): QE fixed at 1 and /HOLD disabled, so quad works with no status-register write and IO3 cannot stall the bus. JEDEC ID `EF 40 18` (IM/JM: `EF 70 18`, QE=0 default, /HOLD active, DTR/QPI in a separate datasheet).
+- **Package with /RESET** (SOIC-16 or TFBGA only, datasheet 4.6, 6.4): tie it to NRST. Pulse low ≥ 1 µs to abort any program or erase; internal pull-up. Without it, a watchdog reset during a 64 KB erase (up to 2 s) leaves the NOR busy; it ignores the ROM's read, and the boot fails.
+- **VDDIO3 at 3.3 V** (part is 2.7-3.6 V only): normal pads, so the `HSLV_VDDIO3` fuse question goes away (still never burn it). Clock up to 133 MHz at 3.0-3.6 V (104 MHz at 2.7-3.0 V), `03h` read to 50 MHz.
+- Wiring (UM3234 Table 27; DS14791 4, VFBGA178 column): ROM boot uses PN1 NCS1 (P13), PN6 CLK (K12), PN2 IO0 (L13), PN3 IO1 (N13); quad adds PN4 IO2 (J13), PN5 IO3 (K14); VDDIO3 balls J10, J11. Port N is bonded out in every package. Pull-ups on NCS, IO2 and IO3: the ROM drives only IO0/IO1.
+- Times typ/max (datasheet 9): 4 KB sector 45/400 ms, 32 KB block 120/1600 ms, 64 KB block 150/2000 ms, page program 0.4/3 ms, chip 40/200 s, status-register write 10/15 ms. 100k cycles, over 20 years retention. 256 B pages.
+- Copy of the 2 MB app: about 0.17 s 1-line at 100 MHz, about 40 ms quad.
+- Space: bootloader + FSBL2 1 MB, two 2 MB app slots, 256 KB storage and the 2.2 MB crash dump come to about 7.5 MB; logs go to SD. Layout not yet set.
+
+Driver (not written): a W25Q128JV backend beside `AP_FlashIface_MX25UM`, or ArduPilot's `AP_FlashIface_JEDEC` brought onto XSPI. Differences from the MX25UM driver:
+
+- 3-byte opcodes (`0B`/`EB`, `02`/`32`, `20`, `D8`) instead of the 4-byte set.
+- No on-chip ECC: the write-once-per-16-byte-chunk rules are not needed, though `AP_FlashStorage`'s read-before-program still guards half-programmed records.
+- Crash-dump deadlines from the slower page program: 8670 pages take about 3.5 s typical, 26 s at the 3 ms maximum; the per-page deadline (twice the maximum) becomes 6 ms.
 
 ## External flash: MX25UM51245G (datasheet v1.6, `vendor/mx25um51245g-nor/`)
 
