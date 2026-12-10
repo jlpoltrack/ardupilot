@@ -100,7 +100,14 @@ Flash: **Winbond W25Q128JVBIQ** (TFBGA-24 8 x 6 mm, 5x5 ball array), or **W25Q12
 - Copy of the 2 MB app: about 0.17 s 1-line at 100 MHz, about 40 ms quad.
 - Space: bootloader + FSBL2 1 MB, two 2 MB app slots, 256 KB storage and the 2.2 MB crash dump come to about 7.5 MB; logs go to SD. Layout not yet set.
 
-Driver (not written): a W25Q128JV backend beside `AP_FlashIface_MX25UM`, or ArduPilot's `AP_FlashIface_JEDEC` brought onto XSPI. Differences from the MX25UM driver:
+Driver (not written; first software job of the flight controller, owner 2026-12-10): `AP_FlashIface_JEDEC` already knows the part (`w25q`, ID `EF 40`; `w25q-dtr` `EF 70` for IM/JM) and reaches XSPI through the ported `WSPIDevice`. The work is the glue:
+
+- `Storage.cpp`, `CrashDump_nor.cpp` and the bootloader's `support.cpp` call `AP_FlashIface_MX25UM` directly: route them through a shared interface.
+- Give the JEDEC driver what they use beyond `AP_FlashIface`: the polled `fault_program` and the `start_erase_offset` overload with its own E_FAIL flag.
+- Choose the driver per board in the hwdef; set the 16 MB NOR layout with it.
+- Deferred because nothing can run it yet: the Nucleo's port 2 carries the MX25UM.
+
+Differences from the MX25UM driver:
 
 - 3-byte opcodes (`0B`/`EB`, `02`/`32`, `20`, `D8`) instead of the 4-byte set.
 - No on-chip ECC: the write-once-per-16-byte-chunk rules are not needed, though `AP_FlashStorage`'s read-before-program still guards half-programmed records.
