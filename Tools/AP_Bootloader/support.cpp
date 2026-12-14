@@ -428,6 +428,9 @@ int strcmp(const char *s1, const char *s2)
     return (*s1 - *s2);
 }
 
+// newer GCC (seen with 15.3) turns the strlen loop into a call to strlen, i.e. to itself
+#pragma GCC optimize("no-tree-loop-distribute-patterns")
+
 //simple variant of std c function to reduce used flash space
 size_t strlen(const char *s1)
 {
