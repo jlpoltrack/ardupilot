@@ -1,0 +1,8 @@
+# WeAct H743: all code in internal flash
+
+MCU STM32H7xx STM32H743xx
+
+FLASH_SIZE_KB 2048
+FLASH_RESERVE_START_KB 128
+
+include common-app.inc

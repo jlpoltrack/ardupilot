@@ -1,0 +1,7 @@
+# WeAct H743 bootloader: boots the app from QSPI
+
+MCU STM32H7xx STM32H750xx
+
+FLASH_SIZE_KB 128
+
+include ../WeActH743/common-bl.inc

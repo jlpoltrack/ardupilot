@@ -1,0 +1,14 @@
+# WeAct H743: internal flash primary, GCS/OSD/calibration code and ROMFS in QSPI (as CubeRedPrimary)
+
+MCU STM32H7xx STM32H743xx
+
+FLASH_SIZE_KB 2048
+FLASH_RESERVE_START_KB 128
+
+EXT_FLASH_SIZE_MB 8
+INT_FLASH_PRIMARY 1
+
+# same feature set as WeActH743: QSPI would otherwise enable the features gated above 2 MB
+define HAL_PROGRAM_SIZE_LIMIT_KB 2048
+
+include ../WeActH743/common-app.inc
