@@ -157,7 +157,7 @@
 // this gives 400MHz system clock
 #define STM32_HSE_ENABLED                   TRUE
 #define STM32_HSI_ENABLED                   FALSE
-#define STM32_PLL1_DIVM_VALUE               2
+#define STM32_PLL1_DIVM_VALUE               5
 #define STM32_PLL2_DIVM_VALUE               5
 #define STM32_PLL3_DIVM_VALUE               5
 
@@ -270,17 +270,25 @@
 
 #elif STM32_HSECLK == 25000000U
 #ifdef HAL_CUSTOM_MCU_CLOCKRATE
+#if HAL_CUSTOM_MCU_CLOCKRATE == 480000000
+#define STM32_PLL1_DIVN_VALUE               192
+#define STM32_PLL1_DIVQ_VALUE               12
+#else
 #error "Unable to configure custom clockrate"
 #endif
-#define STM32_PLL1_DIVN_VALUE               64
-#define STM32_PLL1_DIVP_VALUE               2
+#else
+#define STM32_PLL1_DIVN_VALUE               160
 #define STM32_PLL1_DIVQ_VALUE               10
+#endif
+#define STM32_PLL1_DIVP_VALUE               2
 #define STM32_PLL1_DIVR_VALUE               2
 
 #define STM32_PLL2_DIVN_VALUE               120
 #define STM32_PLL2_DIVP_VALUE               3
 #define STM32_PLL2_DIVQ_VALUE               6
+#ifndef STM32_PLL2_DIVR_VALUE
 #define STM32_PLL2_DIVR_VALUE               3
+#endif
 
 #define STM32_PLL3_DIVN_VALUE               48
 #define STM32_PLL3_DIVQ_VALUE               5
